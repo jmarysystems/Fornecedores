@@ -61,10 +61,21 @@ export async function listar(tabela, opcoes = {}) {
   let q = sb.from(tabela).select(opcoes.select || '*');
   for (const [campo, valor] of Object.entries(opcoes.eq || {})) q = q.eq(campo, valor);
   if (opcoes.ordem) q = q.order(opcoes.ordem, { ascending: opcoes.asc !== false });
-  if (opcoes.limite) q = q.limit(opcoes.limite);
-  const { data, error } = await q;
-  if (error) throw new Error(traduzErro(error));
-  return data || [];
+  if (opcoes.limite) {
+    const { data, error } = await q.limit(opcoes.limite);
+    if (error) throw new Error(traduzErro(error));
+    return data || [];
+  }
+  // Sem limite: pagina de 1000 em 1000 (teto do PostgREST).
+  const saida = [];
+  for (let inicio = 0; ; inicio += 1000) {
+    const { data, error } = await q.range(inicio, inicio + 999);
+    if (error) throw new Error(traduzErro(error));
+    if (!data?.length) break;
+    saida.push(...data);
+    if (data.length < 1000) break;
+  }
+  return saida;
 }
 
 export async function criar(tabela, dados) {
