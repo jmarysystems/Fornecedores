@@ -1,6 +1,6 @@
 // Tela genérica de cadastro: lista, filtro, abas, formulário e exclusão.
-import { listar, criar, atualizar, excluir } from './api.js?v=20261213a';
-import * as ui from './ui.js?v=20261213a';
+import { listar, criar, atualizar, excluir } from './api.js?v=20261213b';
+import * as ui from './ui.js?v=20261213b';
 
 const rotuloDe = (listas, de, id) => {
   if (!de || !id) return '—';
@@ -34,13 +34,13 @@ export async function render(raiz, ctx, cfg) {
 
   const dados = await listar(cfg.tabela, { select: cfg.select || '*', ordem: cfg.ordem });
 
-  function tabela() {
-    if (!dados.length) return ui.vazio(cfg.vazio || 'Nenhum registro cadastrado.');
+  function tabela(linhas = dados) {
+    if (!linhas.length) return ui.vazio(cfg.vazio || 'Nenhum registro cadastrado.');
     return `
       <div class="tabela-rolagem"><table>
         <thead><tr>${cfg.colunas.map((c) => `<th>${ui.esc(c.rotulo)}</th>`).join('')}<th></th></tr></thead>
         <tbody>
-          ${dados.map((d) => `<tr data-busca="${ui.esc(JSON.stringify(d).toLowerCase())}">
+          ${linhas.map((d) => `<tr data-busca="${ui.esc(JSON.stringify(d).toLowerCase())}">
             ${cfg.colunas.map((c) => `<td class="${c.classe || ''}">${
               c.de ? ui.esc(rotuloDe(listas, c.de, d[c.campo]))
                    : ui.esc(d[c.campo] ?? '—')}</td>`).join('')}
@@ -61,18 +61,53 @@ export async function render(raiz, ctx, cfg) {
           <button type="button" class="botao-primario" id="novo">Novo ${ui.esc(cfg.singular || 'registro')}</button>
         </div>` : ''}
       </div>
-      <label class="campo" style="max-width:340px"><span>Filtrar</span>
-        <input type="search" id="filtro" placeholder="${ui.esc(cfg.filtro || 'Digite para filtrar')}"></label>
+      ${cfg.filtros ? `<div class="grade grade-2">
+        ${cfg.filtros.map((f) => `<label class="campo"><span>${ui.esc(f.rotulo)}</span>
+          <input type="search" id="filtro-${ui.esc(f.id)}"
+            placeholder="${ui.esc(f.exemplo || '')}"></label>`).join('')}
+      </div>` : `<label class="campo" style="max-width:340px"><span>Filtrar</span>
+        <input type="search" id="filtro" placeholder="${ui.esc(cfg.filtro || 'Digite para filtrar')}"></label>`}
       <div id="lista">${tabela()}</div>
     </div>`;
 
-  const filtro = raiz.querySelector('#filtro');
-  filtro.addEventListener('input', () => {
-    const t = filtro.value.toLowerCase();
-    for (const tr of raiz.querySelectorAll('#lista tbody tr')) {
-      tr.hidden = !!t && !tr.dataset.busca.includes(t);
+  if (cfg.filtros) {
+    const normalizar = (t) => String(t || '').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const aplicar = () => {
+      const termos = {};
+      for (const f of cfg.filtros) {
+        termos[f.id] = raiz.querySelector(`#filtro-${f.id}`).value.trim();
+      }
+      const linhas = dados.filter((d) => cfg.filtros.every((f) => {
+        const termo = termos[f.id];
+        if (!termo) return true;
+        if (f.tipo === 'codigo') {
+          const digitos = termo.replace(/\D/g, '');
+          return String(d[f.campo] ?? '') === termo
+            || (digitos && String(d[f.documento] ?? '')
+              .replace(/\D/g, '').startsWith(digitos));
+        }
+        const alvo = normalizar(f.campos.map((c) => d[c] ?? '').join(' '));
+        return normalizar(termo).split(/\s+/).every((parte) => alvo.includes(parte));
+      }));
+      raiz.querySelector('h2').textContent =
+        `${linhas.length} ${cfg.singular || 'registro'}(s)`;
+      raiz.querySelector('#lista').innerHTML = tabela(linhas);
+      ligarAcoes();
+    };
+    for (const f of cfg.filtros) {
+      raiz.querySelector(`#filtro-${f.id}`)
+        .addEventListener('input', aplicar);
     }
-  });
+  } else {
+    const filtro = raiz.querySelector('#filtro');
+    filtro.addEventListener('input', () => {
+      const t = filtro.value.toLowerCase();
+      for (const tr of raiz.querySelectorAll('#lista tbody tr')) {
+        tr.hidden = !!t && !tr.dataset.busca.includes(t);
+      }
+    });
+  }
 
   function htmlCampo(c, registro) {
     const valor = registro[c.campo] ?? '';
@@ -259,17 +294,20 @@ export async function render(raiz, ctx, cfg) {
 
   raiz.querySelector('#novo')?.addEventListener('click', () => abrirFormulario({}));
 
-  for (const b of raiz.querySelectorAll('[data-editar]')) {
-    b.addEventListener('click', () => abrirFormulario(dados.find((d) => d.id === b.dataset.editar) || {}));
+  function ligarAcoes() {
+    for (const b of raiz.querySelectorAll('[data-editar]')) {
+      b.addEventListener('click', () => abrirFormulario(dados.find((d) => d.id === b.dataset.editar) || {}));
+    }
+    for (const b of raiz.querySelectorAll('[data-excluir]')) {
+      b.addEventListener('click', async () => {
+        if (!window.confirm('Excluir este registro?')) return;
+        try {
+          await excluir(cfg.tabela, b.dataset.excluir);
+          ui.toast('Registro excluído.');
+          ctx.recarregar();
+        } catch (erro) { ui.toast(erro.message, 'erro'); }
+      });
+    }
   }
-  for (const b of raiz.querySelectorAll('[data-excluir]')) {
-    b.addEventListener('click', async () => {
-      if (!window.confirm('Excluir este registro?')) return;
-      try {
-        await excluir(cfg.tabela, b.dataset.excluir);
-        ui.toast('Registro excluído.');
-        ctx.recarregar();
-      } catch (erro) { ui.toast(erro.message, 'erro'); }
-    });
-  }
+  ligarAcoes();
 }
