@@ -1,6 +1,6 @@
 // Tela genérica de cadastro: lista, filtro, abas, formulário e exclusão.
-import { listar, criar, atualizar, excluir } from './api.js?v=20261213b';
-import * as ui from './ui.js?v=20261213b';
+import { listar, criar, atualizar, excluir } from './api.js?v=20261213c';
+import * as ui from './ui.js?v=20261213c';
 
 const rotuloDe = (listas, de, id) => {
   if (!de || !id) return '—';
@@ -88,7 +88,7 @@ export async function render(raiz, ctx, cfg) {
               .replace(/\D/g, '').startsWith(digitos));
         }
         const alvo = normalizar(f.campos.map((c) => d[c] ?? '').join(' '));
-        return normalizar(termo).split(/\s+/).every((parte) => alvo.includes(parte));
+        return alvo.includes(normalizar(termo));
       }));
       raiz.querySelector('h2').textContent =
         `${linhas.length} ${cfg.singular || 'registro'}(s)`;
