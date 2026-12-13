@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261213a';
+import { render as base } from '../crud.js?v=20261213b';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -6,7 +6,13 @@ const CONFIG = {
   "modulo": "fornecedor",
   "singular": "fornecedor",
   "ordem": "razao_social",
-  "filtro": "Código, razão social, CNPJ, cidade",
+  "filtros": [
+    { "id": "codigo", "rotulo": "Código do fornecedor (CNPJ/CPF ou código)",
+      "exemplo": "Ex.: 13406 ou 59.795.061", "tipo": "codigo",
+      "campo": "codigo_fornecedor", "documento": "cnpj_cpf" },
+    { "id": "descricao", "rotulo": "Descrição do fornecedor",
+      "campos": ["razao_social", "nome_fantasia"] }
+  ],
   "cep": true,
   "colunas": [
     { "campo": "codigo_fornecedor", "rotulo": "Código", "classe": "mono" },
