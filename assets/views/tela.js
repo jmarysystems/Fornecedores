@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js';
+import { render as base } from '../crud.js?v=20261213a';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -6,9 +6,10 @@ const CONFIG = {
   "modulo": "fornecedor",
   "singular": "fornecedor",
   "ordem": "razao_social",
-  "filtro": "Razão social, CNPJ, cidade",
+  "filtro": "Código, razão social, CNPJ, cidade",
   "cep": true,
   "colunas": [
+    { "campo": "codigo_fornecedor", "rotulo": "Código", "classe": "mono" },
     { "campo": "razao_social", "rotulo": "Razão social" },
     { "campo": "cnpj_cpf", "rotulo": "CNPJ/CPF", "classe": "mono" },
     { "campo": "cidade", "rotulo": "Cidade" },
@@ -16,9 +17,12 @@ const CONFIG = {
     { "campo": "ativo", "rotulo": "Ativo" }
   ],
   "campos": [
+    { "campo": "codigo_fornecedor", "rotulo": "Código do fornecedor" },
     { "campo": "razao_social", "rotulo": "Razão social", "obrigatorio": true },
     { "campo": "nome_fantasia", "rotulo": "Nome fantasia" },
     { "campo": "cnpj_cpf", "rotulo": "CNPJ/CPF" },
+    { "campo": "inscricao_estadual", "rotulo": "Inscrição Estadual" },
+    { "campo": "telefone", "rotulo": "Telefone" },
     { "campo": "contato_nome", "rotulo": "Contato" },
     { "campo": "email", "rotulo": "E-mail", "tipo": "email" },
     { "campo": "whatsapp", "rotulo": "WhatsApp" },
