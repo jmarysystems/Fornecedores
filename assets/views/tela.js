@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261213c';
+import { render as base } from '../crud.js?v=20261215a';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -14,6 +14,7 @@ const CONFIG = {
       "campos": ["razao_social", "nome_fantasia"] }
   ],
   "cep": true,
+  "contatos": true,
   "colunas": [
     { "campo": "codigo_fornecedor", "rotulo": "Código", "classe": "mono" },
     { "campo": "razao_social", "rotulo": "Razão social" },
