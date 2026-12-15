@@ -1,6 +1,6 @@
 // Tela genérica de cadastro: lista, filtro, abas, formulário e exclusão.
-import { listar, criar, atualizar, excluir } from './api.js?v=20261213c';
-import * as ui from './ui.js?v=20261213c';
+import { listar, criar, atualizar, excluir } from './api.js?v=20261215a';
+import * as ui from './ui.js?v=20261215a';
 
 const rotuloDe = (listas, de, id) => {
   if (!de || !id) return '—';
@@ -160,6 +160,24 @@ export async function render(raiz, ctx, cfg) {
       </section>`;
     }).join('');
 
+    if (cfg.contatos && !abas.includes('Contatos')) abas.push('Contatos');
+    const painelContatos = cfg.contatos ? `
+      <section data-painel="Contatos" hidden>
+        <div class="grade grade-2">
+          <label class="campo"><span>Cargo/Função</span><input id="contato-cargo"></label>
+          <label class="campo"><span>Nome Contato</span><input id="contato-nome"></label>
+          <label class="campo"><span>WhatsApp</span><input id="contato-whatsapp"></label>
+          <label class="campo"><span>E-mail</span><input id="contato-email" type="email"></label>
+        </div>
+        <div class="linha-acoes" style="margin:10px 0">
+          <button type="button" class="botao-primario" id="contato-adicionar">Adicionar</button>
+        </div>
+        <div class="tabela-rolagem"><table>
+          <thead><tr><th>Cargo/Função</th><th>Nome Contato</th><th>WhatsApp</th><th>E-mail</th><th></th></tr></thead>
+          <tbody id="contatos-corpo"><tr><td colspan="5" class="vazio">Carregando…</td></tr></tbody>
+        </table></div>
+      </section>` : '';
+
     const abasHtml = abas.length > 1
       ? `<div class="abas">${abas.map((aba, i) => `
           <button type="button" class="aba ${i === 0 ? 'ativa' : ''}" data-aba="${ui.esc(aba)}">
@@ -172,7 +190,7 @@ export async function render(raiz, ctx, cfg) {
       corpo: `
         <form id="form">
           ${abasHtml}
-          ${paineis}
+          ${paineis}${painelContatos}
           <div class="linha-acoes" style="margin-top:16px">
             <button type="submit" class="botao-primario">${editando ? 'Salvar' : 'Cadastrar'}</button>
             <button type="button" id="cancelar">Cancelar</button>
@@ -259,6 +277,62 @@ export async function render(raiz, ctx, cfg) {
 
     corpo.querySelector('#busca-cep')?.addEventListener('click', buscarCep);
 
+    // ---------------------------------------------------------- contatos
+    let contatosPendentes = [];
+    async function desenharContatos() {
+      const alvo = corpo.querySelector('#contatos-corpo');
+      if (!alvo) return;
+      let lista = contatosPendentes;
+      if (editando) {
+        try {
+          lista = await listar('fornecedor_contatos', {
+            eq: { fornecedor_id: registro.id }, ordem: 'criado_em',
+          });
+        } catch (erro) {
+          alvo.innerHTML = `<tr><td colspan="5" class="vazio">${ui.esc(erro.message)}</td></tr>`;
+          return;
+        }
+      }
+      alvo.innerHTML = lista.length ? lista.map((c, i) => `<tr>
+        <td>${ui.esc(c.cargo || '—')}</td><td>${ui.esc(c.nome || '—')}</td>
+        <td>${ui.esc(c.whatsapp || '—')}</td><td>${ui.esc(c.email || '—')}</td>
+        <td class="acoes"><button type="button" class="botao-pequeno botao-perigo"
+          data-contato-excluir="${ui.esc(c.id || i)}">Excluir</button></td></tr>`).join('')
+        : '<tr><td colspan="5" class="vazio">Nenhum contato adicionado.</td></tr>';
+      for (const b of alvo.querySelectorAll('[data-contato-excluir]')) {
+        b.addEventListener('click', async () => {
+          try {
+            if (editando) await excluir('fornecedor_contatos', b.dataset.contatoExcluir);
+            else contatosPendentes.splice(Number(b.dataset.contatoExcluir), 1);
+            desenharContatos();
+          } catch (erro) { ui.toast(erro.message, 'erro'); }
+        });
+      }
+    }
+    if (cfg.contatos) {
+      desenharContatos();
+      corpo.querySelector('#contato-adicionar')?.addEventListener('click', async () => {
+        const novo = {
+          cargo: corpo.querySelector('#contato-cargo').value.trim() || null,
+          nome: corpo.querySelector('#contato-nome').value.trim() || null,
+          whatsapp: corpo.querySelector('#contato-whatsapp').value.trim() || null,
+          email: corpo.querySelector('#contato-email').value.trim() || null,
+        };
+        if (!novo.nome && !novo.whatsapp && !novo.email) {
+          ui.toast('Informe nome, WhatsApp ou e-mail do contato.', 'erro');
+          return;
+        }
+        try {
+          if (editando) await criar('fornecedor_contatos', { ...novo, fornecedor_id: registro.id });
+          else contatosPendentes.push(novo);
+          for (const id of ['#contato-cargo', '#contato-nome', '#contato-whatsapp', '#contato-email']) {
+            corpo.querySelector(id).value = '';
+          }
+          desenharContatos();
+        } catch (erro) { ui.toast(erro.message, 'erro'); }
+      });
+    }
+
     corpo.querySelector('#cancelar').addEventListener('click', fechar);
     corpo.querySelector('#form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -282,7 +356,14 @@ export async function render(raiz, ctx, cfg) {
 
       try {
         if (editando) await atualizar(cfg.tabela, registro.id, valores);
-        else await criar(cfg.tabela, { ...valores, ...(cfg.extra || {}) });
+        else {
+          const criado = await criar(cfg.tabela, { ...valores, ...(cfg.extra || {}) });
+          if (cfg.contatos && criado?.id) {
+            for (const c of contatosPendentes) {
+              await criar('fornecedor_contatos', { ...c, fornecedor_id: criado.id });
+            }
+          }
+        }
         fechar();
         ui.toast(editando ? 'Registro atualizado.' : 'Registro cadastrado.');
         ctx.recarregar();
