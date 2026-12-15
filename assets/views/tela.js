@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261215a';
+import { render as base } from '../crud.js?v=20261215b';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -29,10 +29,6 @@ const CONFIG = {
     { "campo": "nome_fantasia", "rotulo": "Nome fantasia" },
     { "campo": "cnpj_cpf", "rotulo": "CNPJ/CPF" },
     { "campo": "inscricao_estadual", "rotulo": "Inscrição Estadual" },
-    { "campo": "telefone", "rotulo": "Telefone" },
-    { "campo": "contato_nome", "rotulo": "Contato" },
-    { "campo": "email", "rotulo": "E-mail", "tipo": "email" },
-    { "campo": "whatsapp", "rotulo": "WhatsApp" },
     { "campo": "prazo_entrega", "rotulo": "Prazo de entrega" },
     { "campo": "tipo_pagamento", "rotulo": "Tipo de pagamento" },
     { "campo": "prazo_pagamento_dias", "rotulo": "Prazo de pagamento (dias)", "tipo": "numero" },
