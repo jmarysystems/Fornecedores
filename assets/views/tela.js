@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261216a';
+import { render as base } from '../crud.js?v=20261216b';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -29,8 +29,8 @@ const CONFIG = {
     { "campo": "nome_fantasia", "rotulo": "Nome fantasia" },
     { "campo": "cnpj_cpf", "rotulo": "CNPJ/CPF" },
     { "campo": "inscricao_estadual", "rotulo": "Inscrição Estadual" },
-    { "campo": "prazo_entrega", "rotulo": "Prazo de entrega" },
-    { "campo": "tipo_pagamento", "rotulo": "Tipo de pagamento", "tipo": "opcoes",
+    { "campo": "prazo_entrega", "rotulo": "Prazo de Entrega (Nota Compra)", "aba": "Prazos" },
+    { "campo": "tipo_pagamento", "rotulo": "Tipo de pagamento (Nota Compra)", "tipo": "opcoes", "aba": "Prazos",
       "opcoes": [
         { "valor": "", "rotulo": "Selecione" },
         { "valor": "boleto", "rotulo": "Boleto" },
@@ -40,7 +40,22 @@ const CONFIG = {
         { "valor": "dinheiro", "rotulo": "Dinheiro" },
         { "valor": "a_vista", "rotulo": "À vista" }
       ] },
-    { "campo": "prazo_pagamento_dias", "rotulo": "Prazo de pagamento (dias)", "tipo": "numero" },
+    { "campo": "prazo_pagamento_dias", "rotulo": "Prazo de pagamento (dias) (Nota Compra)", "tipo": "numero", "aba": "Prazos" },
+    { "campo": "aceita_nota_devolucao", "rotulo": "Aceita Nota de Devolução", "tipo": "opcoes", "aba": "Prazos",
+      "opcoes": [
+        { "valor": "", "rotulo": "Não Informado" },
+        { "valor": "SIM", "rotulo": "SIM" },
+        { "valor": "NÃO", "rotulo": "NÃO" }
+      ] },
+    { "campo": "forma_pagamento_nota_devolucao", "rotulo": "Forma de Pagamento Nota de Devolução", "aba": "Prazos" },
+    { "campo": "prazo_pagamento_nota_devolucao", "rotulo": "Prazo de pagamento Nota de Devolução", "aba": "Prazos" },
+    { "campo": "paga_avarias", "rotulo": "Paga Avarias", "tipo": "opcoes", "aba": "Prazos",
+      "opcoes": [
+        { "valor": "", "rotulo": "Não Informado" },
+        { "valor": "SIM", "rotulo": "SIM" },
+        { "valor": "NÃO", "rotulo": "NÃO" }
+      ] },
+    { "campo": "forma_pagamento_avarias", "rotulo": "Forma de Pagamento Das Avarias", "aba": "Prazos" },
     { "campo": "observacoes", "rotulo": "Observações" },
     { "campo": "ativo", "rotulo": "Ativo", "tipo": "check" },
 
