@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261215b';
+import { render as base } from '../crud.js?v=20261216a';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -30,7 +30,16 @@ const CONFIG = {
     { "campo": "cnpj_cpf", "rotulo": "CNPJ/CPF" },
     { "campo": "inscricao_estadual", "rotulo": "Inscrição Estadual" },
     { "campo": "prazo_entrega", "rotulo": "Prazo de entrega" },
-    { "campo": "tipo_pagamento", "rotulo": "Tipo de pagamento" },
+    { "campo": "tipo_pagamento", "rotulo": "Tipo de pagamento", "tipo": "opcoes",
+      "opcoes": [
+        { "valor": "", "rotulo": "Selecione" },
+        { "valor": "boleto", "rotulo": "Boleto" },
+        { "valor": "pix", "rotulo": "Pix" },
+        { "valor": "cartao", "rotulo": "Cartão" },
+        { "valor": "transferencia", "rotulo": "Transferência" },
+        { "valor": "dinheiro", "rotulo": "Dinheiro" },
+        { "valor": "a_vista", "rotulo": "À vista" }
+      ] },
     { "campo": "prazo_pagamento_dias", "rotulo": "Prazo de pagamento (dias)", "tipo": "numero" },
     { "campo": "observacoes", "rotulo": "Observações" },
     { "campo": "ativo", "rotulo": "Ativo", "tipo": "check" },
