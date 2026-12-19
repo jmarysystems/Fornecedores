@@ -1,6 +1,6 @@
 // Tela genérica de cadastro: lista, filtro, abas, formulário e exclusão.
-import { listar, criar, atualizar, excluir } from './api.js?v=20261216b';
-import * as ui from './ui.js?v=20261216b';
+import { listar, criar, atualizar, excluir } from './api.js?v=20261218a';
+import * as ui from './ui.js?v=20261218a';
 
 const rotuloDe = (listas, de, id) => {
   if (!de || !id) return '—';
@@ -111,30 +111,37 @@ export async function render(raiz, ctx, cfg) {
 
   function htmlCampo(c, registro) {
     const valor = registro[c.campo] ?? '';
+    let html;
     if (c.tipo === 'select') {
       const itens = listas[c.de.tabela] || [];
-      return `<label class="campo"><span>${ui.esc(c.rotulo)}${c.obrigatorio ? ' *' : ''}</span>
+      html = `<label class="campo"><span>${ui.esc(c.rotulo)}${c.obrigatorio ? ' *' : ''}</span>
         <select name="${ui.esc(c.campo)}" ${c.obrigatorio ? 'required' : ''}>
           <option value="">—</option>
           ${itens.map((i) => `<option value="${ui.esc(i.id)}" ${
             i.id === valor ? 'selected' : ''}>${ui.esc(i[c.de.rotulo])}</option>`).join('')}
         </select></label>`;
-    }
-    if (c.tipo === 'check') {
-      return `<label class="campo"><span>${ui.esc(c.rotulo)}</span>
+    } else if (c.tipo === 'check') {
+      html = `<label class="campo"><span>${ui.esc(c.rotulo)}</span>
         <input type="checkbox" name="${ui.esc(c.campo)}" ${valor ? 'checked' : ''}></label>`;
-    }
-    if (c.tipo === 'opcoes') {
-      return `<label class="campo"><span>${ui.esc(c.rotulo)}${c.obrigatorio ? ' *' : ''}</span>
+    } else if (c.tipo === 'opcoes') {
+      html = `<label class="campo"><span>${ui.esc(c.rotulo)}${c.obrigatorio ? ' *' : ''}</span>
         <select name="${ui.esc(c.campo)}" ${c.obrigatorio ? 'required' : ''}>
           ${c.opcoes.map((o) => `<option value="${ui.esc(o.valor)}" ${
             o.valor === valor ? 'selected' : ''}>${ui.esc(o.rotulo)}</option>`).join('')}
         </select></label>`;
+    } else {
+      html = ui.campoTexto(c.rotulo, c.campo, valor, {
+        obrigatorio: c.obrigatorio,
+        tipo: c.tipo === 'numero' ? 'number' : c.tipo === 'email' ? 'email' : 'text',
+      });
     }
-    return ui.campoTexto(c.rotulo, c.campo, valor, {
-      obrigatorio: c.obrigatorio,
-      tipo: c.tipo === 'numero' ? 'number' : c.tipo === 'email' ? 'email' : 'text',
-    });
+    if (c.mostrarSe) {
+      const visivel = registro[c.mostrarSe.campo] === c.mostrarSe.valor;
+      html = html.replace('<label class="campo">',
+        `<label class="campo" data-mostrar-se-campo="${ui.esc(c.mostrarSe.campo)}"`
+        + ` data-mostrar-se-valor="${ui.esc(c.mostrarSe.valor)}"${visivel ? '' : ' hidden'}>`);
+    }
+    return html;
   }
 
   function abrirFormulario(registro) {
@@ -211,6 +218,20 @@ export async function render(raiz, ctx, cfg) {
     }
 
     const campo = (nome) => corpo.querySelector(`[name="${nome}"]`);
+
+    // Campos condicionais (mostrarSe): ex. grupo de fotos só quando SIM.
+    const aplicarCondicionais = () => {
+      for (const rotulo of corpo.querySelectorAll('[data-mostrar-se-campo]')) {
+        const controle = campo(rotulo.dataset.mostrarSeCampo);
+        rotulo.hidden = !controle || controle.value !== rotulo.dataset.mostrarSeValor;
+      }
+    };
+    for (const nome of new Set(cfg.campos
+      .filter((c) => c.mostrarSe).map((c) => c.mostrarSe.campo))) {
+      campo(nome)?.addEventListener('change', aplicarCondicionais);
+    }
+    aplicarCondicionais();
+
     const preencher = (nome, valor) => {
       const el = campo(nome);
       if (el && valor !== undefined && valor !== null && valor !== '') el.value = valor;
@@ -351,6 +372,12 @@ export async function render(raiz, ctx, cfg) {
         if (c.obrigatorio && (valores[c.campo] === null || valores[c.campo] === '')) {
           ui.toast(`Informe ${c.rotulo}.`, 'erro');
           return;
+        }
+      }
+      // Campo condicional oculto não guarda valor antigo.
+      for (const c of cfg.campos) {
+        if (c.mostrarSe && valores[c.mostrarSe.campo] !== c.mostrarSe.valor) {
+          valores[c.campo] = null;
         }
       }
 
