@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261216b';
+import { render as base } from '../crud.js?v=20261218a';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -56,6 +56,14 @@ const CONFIG = {
         { "valor": "NÃO", "rotulo": "NÃO" }
       ] },
     { "campo": "forma_pagamento_avarias", "rotulo": "Forma de Pagamento Das Avarias", "aba": "Prazos" },
+    { "campo": "precisa_fotos_avarias", "rotulo": "Precisa de Fotos das Avarias", "tipo": "opcoes", "aba": "Prazos",
+      "opcoes": [
+        { "valor": "", "rotulo": "Não Informado" },
+        { "valor": "SIM", "rotulo": "SIM" },
+        { "valor": "NÃO", "rotulo": "NÃO" }
+      ] },
+    { "campo": "nome_grupo_fotos_avarias", "rotulo": "Nome do Grupo Para Fotos das Avarias", "aba": "Prazos",
+      "mostrarSe": { "campo": "precisa_fotos_avarias", "valor": "SIM" } },
     { "campo": "observacoes", "rotulo": "Observações" },
     { "campo": "ativo", "rotulo": "Ativo", "tipo": "check" },
 
