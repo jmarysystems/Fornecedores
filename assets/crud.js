@@ -36,11 +36,15 @@ export async function render(raiz, ctx, cfg) {
 
   function tabela(linhas = dados) {
     if (!linhas.length) return ui.vazio(cfg.vazio || 'Nenhum registro cadastrado.');
+    // Renderiza no maximo 200 linhas (a busca segue em todos os registros):
+    // montar a tabela inteira de uma vez trava a tela com milhares de linhas.
+    const LIMITE_LINHAS = 200;
+    const visiveis = linhas.slice(0, LIMITE_LINHAS);
     return `
       <div class="tabela-rolagem"><table>
         <thead><tr>${cfg.colunas.map((c) => `<th>${ui.esc(c.rotulo)}</th>`).join('')}<th></th></tr></thead>
         <tbody>
-          ${linhas.map((d) => `<tr data-busca="${ui.esc(JSON.stringify(d).toLowerCase())}">
+          ${visiveis.map((d) => `<tr data-busca="${ui.esc(JSON.stringify(d).toLowerCase())}">
             ${cfg.colunas.map((c) => `<td class="${c.classe || ''}">${
               c.de ? ui.esc(rotuloDe(listas, c.de, d[c.campo]))
                    : ui.esc(d[c.campo] ?? '—')}</td>`).join('')}
@@ -50,7 +54,10 @@ export async function render(raiz, ctx, cfg) {
             </td>
           </tr>`).join('')}
         </tbody>
-      </table></div>`;
+      </table></div>
+      ${linhas.length > LIMITE_LINHAS
+        ? `<p class="sub">Mostrando os primeiros ${LIMITE_LINHAS} de ${linhas.length} registro(s). Refine o filtro para ver os demais.</p>`
+        : ''}`;
   }
 
   raiz.innerHTML = `
