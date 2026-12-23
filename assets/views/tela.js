@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261223b';
+import { render as base } from '../crud.js?v=20261223c';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -15,6 +15,7 @@ const CONFIG = {
   ],
   "cep": true,
   "contatos": true,
+  "relatorioAvarias": true,
   "painelLateral": {
     "titulo": "Fornecedor selecionado",
     "vendedor": true,
