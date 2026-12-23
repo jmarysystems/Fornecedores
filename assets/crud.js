@@ -34,6 +34,127 @@ export async function render(raiz, ctx, cfg) {
 
   const dados = await listar(cfg.tabela, { select: cfg.select || '*', ordem: cfg.ordem });
 
+  // ---------------------------------------------------------- painel lateral
+  // cfg.painelLateral: { titulo, secoes: [{ titulo, campos: [{ campo, rotulo }] }],
+  //                      vendedor: true } — clicar numa linha mostra os dados
+  // do registro no quadradinho à esquerda da lista (modelo Produtos por
+  // Estabelecimento). Vendedor vem de fornecedor_contatos (cargo VENDEDOR).
+  const painelCfg = cfg.painelLateral || null;
+  let selecionadoId = null;
+  let painelToken = 0;
+  const cacheVendedores = new Map();
+
+  const normalizarTexto = (t) => String(t || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  function valorPainel(campo, registro) {
+    const bruto = registro[campo];
+    if (bruto === null || bruto === undefined || String(bruto).trim() === '') return null;
+    const def = cfg.campos.find((c) => c.campo === campo);
+    if (def?.opcoes) {
+      const opcao = def.opcoes.find((o) => o.valor === bruto);
+      if (opcao && opcao.valor !== '') return opcao.rotulo;
+    }
+    return String(bruto);
+  }
+
+  function formatarTelefone(bruto) {
+    let digitos = String(bruto || '').replace(/\D/g, '');
+    if ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55')) {
+      digitos = digitos.slice(2);
+    }
+    if (digitos.length === 11) return `${digitos.slice(0, 2)} ${digitos.slice(2, 7)}-${digitos.slice(7)}`;
+    if (digitos.length === 10) return `${digitos.slice(0, 2)} ${digitos.slice(2, 6)}-${digitos.slice(6)}`;
+    return String(bruto || '').trim();
+  }
+
+  function htmlPainelVazio() {
+    return `<div class="painel-vazio">
+      <div class="painel-vazio-icone">☰</div>
+      <h3>${ui.esc(painelCfg.titulo || 'Detalhes')}</h3>
+      <p>Clique em um ${ui.esc(cfg.singular || 'registro')} da lista para ver aqui
+        prazos, nota de devolução, avarias e o vendedor.</p>
+    </div>`;
+  }
+
+  function htmlPainel(registro) {
+    const secoes = (painelCfg.secoes || []).map((secao) => `
+      <section class="painel-secao">
+        <h4>${ui.esc(secao.titulo)}</h4>
+        ${secao.campos.map((c) => {
+          const valor = valorPainel(c.campo, registro);
+          return `<div class="painel-item">
+            <span class="painel-rotulo">${ui.esc(c.rotulo)}</span>
+            <span class="painel-valor${valor ? '' : ' painel-sem-valor'}">${
+              ui.esc(valor || 'Não informado')}</span>
+          </div>`;
+        }).join('')}
+      </section>`).join('');
+    const vendedor = painelCfg.vendedor ? `
+      <section class="painel-secao">
+        <h4>Vendedor - Whatsapp</h4>
+        <div id="painel-vendedor"><p class="sub">Carregando…</p></div>
+      </section>` : '';
+    const subtitulo = [registro.cnpj_cpf, registro.cidade].filter(Boolean).join(' · ');
+    return `
+      <div class="painel-cabecalho">
+        <span class="painel-etiqueta">${ui.esc(painelCfg.titulo || 'Detalhes')}</span>
+        <h3>${ui.esc(registro.codigo_fornecedor ?? '')}${
+          registro.codigo_fornecedor ? ' - ' : ''}${ui.esc(registro.razao_social || '')}</h3>
+        ${subtitulo ? `<p class="sub">${ui.esc(subtitulo)}</p>` : ''}
+      </div>
+      ${secoes}${vendedor}`;
+  }
+
+  async function carregarVendedor(registro, token) {
+    const alvo = raiz.querySelector('#painel-vendedor');
+    if (!alvo) return;
+    try {
+      let vendedores = cacheVendedores.get(registro.id);
+      if (!vendedores) {
+        const contatos = await listar('fornecedor_contatos', {
+          eq: { fornecedor_id: registro.id }, ordem: 'criado_em',
+        });
+        vendedores = contatos.filter((c) => normalizarTexto(c.cargo).includes('vendedor'));
+        cacheVendedores.set(registro.id, vendedores);
+      }
+      if (token !== painelToken) return;
+      const atual = raiz.querySelector('#painel-vendedor');
+      if (!atual) return;
+      atual.innerHTML = vendedores.length ? vendedores.map((v) => {
+        const telefone = formatarTelefone(v.whatsapp);
+        const digitos = String(v.whatsapp || '').replace(/\D/g, '');
+        const numeroWa = digitos.length === 10 || digitos.length === 11
+          ? `55${digitos}` : (digitos.length >= 12 ? digitos : '');
+        return `<div class="vendedor-item">
+          <span class="vendedor-nome">${ui.esc(v.nome || 'Não informado')}</span>
+          ${telefone
+            ? (numeroWa
+              ? `<a class="vendedor-telefone" href="https://wa.me/${ui.esc(numeroWa)}"
+                   target="_blank" rel="noopener">${ui.esc(telefone)}</a>`
+              : `<span class="vendedor-telefone">${ui.esc(telefone)}</span>`)
+            : '<span class="painel-valor painel-sem-valor">Não informado</span>'}
+        </div>`;
+      }).join('') : '<p class="painel-valor painel-sem-valor">Não informado</p>';
+    } catch (erro) {
+      if (token !== painelToken) return;
+      const atual = raiz.querySelector('#painel-vendedor');
+      if (atual) atual.innerHTML = `<p class="sub">Não foi possível carregar o vendedor: ${ui.esc(erro.message)}</p>`;
+    }
+  }
+
+  function selecionar(registro) {
+    if (!painelCfg || !registro) return;
+    selecionadoId = registro.id;
+    for (const tr of raiz.querySelectorAll('#lista tbody tr[data-id]')) {
+      tr.classList.toggle('selecionada', tr.dataset.id === String(registro.id));
+    }
+    const painel = raiz.querySelector('#painel-lateral');
+    if (!painel) return;
+    painel.innerHTML = htmlPainel(registro);
+    if (painelCfg.vendedor) carregarVendedor(registro, ++painelToken);
+  }
+
   function tabela(linhas = dados) {
     if (!linhas.length) return ui.vazio(cfg.vazio || 'Nenhum registro cadastrado.');
     // Renderiza no maximo 200 linhas (a busca segue em todos os registros):
@@ -44,7 +165,10 @@ export async function render(raiz, ctx, cfg) {
       <div class="tabela-rolagem"><table>
         <thead><tr>${cfg.colunas.map((c) => `<th>${ui.esc(c.rotulo)}</th>`).join('')}<th></th></tr></thead>
         <tbody>
-          ${visiveis.map((d) => `<tr data-busca="${ui.esc(JSON.stringify(d).toLowerCase())}">
+          ${visiveis.map((d) => `<tr data-id="${ui.esc(d.id)}"${
+            painelCfg ? ` class="clicavel${String(d.id) === String(selecionadoId) ? ' selecionada' : ''}"
+              tabindex="0" title="Clique para ver prazos, devolução, avarias e vendedor"` : ''}
+            data-busca="${ui.esc(JSON.stringify(d).toLowerCase())}">
             ${cfg.colunas.map((c) => `<td class="${c.classe || ''}">${
               c.de ? ui.esc(rotuloDe(listas, c.de, d[c.campo]))
                    : ui.esc(d[c.campo] ?? '—')}</td>`).join('')}
@@ -74,7 +198,10 @@ export async function render(raiz, ctx, cfg) {
             placeholder="${ui.esc(f.exemplo || '')}"></label>`).join('')}
       </div>` : `<label class="campo" style="max-width:340px"><span>Filtrar</span>
         <input type="search" id="filtro" placeholder="${ui.esc(cfg.filtro || 'Digite para filtrar')}"></label>`}
-      <div id="lista">${tabela()}</div>
+      ${painelCfg ? `<div class="com-painel">
+        <aside class="painel-lateral" id="painel-lateral">${htmlPainelVazio()}</aside>
+        <div id="lista">${tabela()}</div>
+      </div>` : `<div id="lista">${tabela()}</div>`}
     </div>`;
 
   if (cfg.filtros) {
@@ -410,6 +537,21 @@ export async function render(raiz, ctx, cfg) {
   raiz.querySelector('#novo')?.addEventListener('click', () => abrirFormulario({}));
 
   function ligarAcoes() {
+    if (painelCfg) {
+      for (const tr of raiz.querySelectorAll('#lista tbody tr[data-id]')) {
+        tr.addEventListener('click', (ev) => {
+          // Editar/Excluir e links da linha não selecionam o painel.
+          if (ev.target.closest('button, a, input, select, textarea, label')) return;
+          selecionar(dados.find((d) => String(d.id) === tr.dataset.id));
+        });
+        tr.addEventListener('keydown', (ev) => {
+          if (ev.key !== 'Enter' && ev.key !== ' ') return;
+          if (ev.target.closest('button, a, input, select, textarea')) return;
+          ev.preventDefault();
+          selecionar(dados.find((d) => String(d.id) === tr.dataset.id));
+        });
+      }
+    }
     for (const b of raiz.querySelectorAll('[data-editar]')) {
       b.addEventListener('click', () => abrirFormulario(dados.find((d) => d.id === b.dataset.editar) || {}));
     }
