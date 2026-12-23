@@ -508,3 +508,85 @@ tbody tr.selecionada:hover { background: #e3eefb; }
   .com-painel { grid-template-columns: 1fr; }
   .painel-lateral { position: static; max-height: none; }
 }
+
+/* ---------- abas principais e relatório de avarias ---------- */
+.abas { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.aba {
+  border: 1px solid var(--borda);
+  background: #eef1f6;
+  color: var(--texto-suave);
+  border-radius: 9px;
+  padding: 8px 16px;
+  font-weight: 600;
+}
+.aba:hover { background: #e3e9f2; }
+.aba.ativa { background: var(--azul); border-color: var(--azul); color: #fff; }
+.abas-principais { margin-bottom: 16px; }
+.abas-principais .aba { padding: 10px 22px; font-size: 1rem; }
+.relatorio-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.relatorio-topo h2 { font-size: 1.45rem; margin-bottom: 4px; }
+.relatorio-topo .sub { margin: 0; }
+.avarias-kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.kpi-destaque {
+  background: linear-gradient(135deg, #2f6fd1, #6d3df5);
+  border-color: transparent;
+  color: #fff;
+}
+.kpi-destaque .rotulo, .kpi-destaque .detalhe { color: rgba(255,255,255,.85); }
+.avarias-grade {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.avarias-donut {
+  width: 210px;
+  height: 210px;
+  margin: 18px auto;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.avarias-donut > div {
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: var(--superficie);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  padding: 10px;
+}
+.avarias-donut strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.avarias-donut span { color: var(--texto-suave); font-size: .8rem; }
+.avarias-legenda { display: flex; flex-direction: column; gap: 8px; }
+.avarias-legenda > div {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  align-items: center;
+  gap: 9px;
+  font-size: .92rem;
+}
+.avarias-cor { width: 12px; height: 12px; border-radius: 3px; }
+.avarias-tabela { max-height: 640px; overflow: auto; }
+.avarias-tabela thead th {
+  position: sticky;
+  top: 0;
+  background: var(--superficie);
+  z-index: 1;
+}
+.avarias-vazio { text-align: center; padding: 42px 22px; }
+.avarias-vazio .sub { margin: 0; }
+@media (max-width: 1100px) {
+  .avarias-grade { grid-template-columns: 1fr; }
+}
