@@ -43,6 +43,12 @@ export async function render(raiz, ctx, cfg) {
   let selecionadoId = null;
   let painelToken = 0;
   const cacheVendedores = new Map();
+  const relatorioAvarias = !!cfg.relatorioAvarias;
+  let fornecedorSelecionado = null;
+  let avariasAtuais = [];
+  let relatorioToken = 0;
+  const cacheAvarias = new Map();
+  let nomesLojas = null;
 
   const normalizarTexto = (t) => String(t || '').normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -143,6 +149,248 @@ export async function render(raiz, ctx, cfg) {
     }
   }
 
+  // ------------------------------------------------ relatório de avarias
+  const dinheiro = (v) => `R$ ${ui.num(Number(v || 0), 2)}`;
+  const numero = (v, casas = 2) => ui.num(Number(v || 0), casas);
+  const nomeFornecedor = (r) => `${r.codigo_fornecedor ?? ''}${
+    r.codigo_fornecedor ? ' - ' : ''}${r.razao_social || ''}`;
+
+  function resumirAvarias(linhas) {
+    const quantidade = linhas.reduce((s, a) => s + Number(a.quantidade || 0), 0);
+    const valor = linhas.reduce((s, a) => s + Number(a.valor_total || 0), 0);
+    const porLoja = new Map();
+    for (const a of linhas) {
+      const chave = a.loja_id || 'sem-loja';
+      const atual = porLoja.get(chave) || {
+        loja_id: chave, registros: 0, quantidade: 0, valor: 0,
+      };
+      atual.registros += 1;
+      atual.quantidade += Number(a.quantidade || 0);
+      atual.valor += Number(a.valor_total || 0);
+      porLoja.set(chave, atual);
+    }
+    return {
+      registros: linhas.length,
+      quantidade,
+      valor,
+      lojas: [...porLoja.values()].sort((a, b) => b.valor - a.valor),
+      medioRegistro: linhas.length ? valor / linhas.length : 0,
+      custoUnidade: quantidade ? valor / quantidade : 0,
+      posicao: linhas.reduce((m, a) => (a.data && a.data > m ? a.data : m), ''),
+    };
+  }
+
+  function htmlRelatorioAvarias(registro, linhas) {
+    const r = resumirAvarias(linhas);
+    const cores = ['#2f7fd1', '#7c4dff', '#159a9c', '#e07b24', '#c2185b', '#607d8b'];
+    let acumulado = 0;
+    const fatias = r.lojas.map((loja, i) => {
+      const inicio = r.valor ? (acumulado / r.valor) * 100 : 0;
+      acumulado += loja.valor;
+      const fim = r.valor ? (acumulado / r.valor) * 100 : 0;
+      return `${cores[i % cores.length]} ${inicio.toFixed(2)}% ${fim.toFixed(2)}%`;
+    });
+    const fundoDonut = fatias.length
+      ? `conic-gradient(${fatias.join(', ')})` : '#eef1f6';
+    const nomeLoja = (id) => nomesLojas?.get(id) || 'Loja não identificada';
+    const linhasOrdenadas = [...linhas].sort((a, b) =>
+      nomeLoja(a.loja_id).localeCompare(nomeLoja(b.loja_id), 'pt-BR')
+      || Number(b.valor_total || 0) - Number(a.valor_total || 0));
+    const cards = [
+      ['Avarias registradas', ui.num(r.registros), 'registros lançados'],
+      ['Quantidade total', numero(r.quantidade), 'unidades avariadas'],
+      ['Valor total', dinheiro(r.valor), 'soma das avarias'],
+      ['Lojas com avaria', ui.num(r.lojas.length), 'estabelecimentos com registro'],
+      ['Valor médio por registro', dinheiro(r.medioRegistro), 'ticket médio da avaria'],
+      ['Custo médio por unidade', dinheiro(r.custoUnidade), 'valor ÷ quantidade'],
+    ];
+    return `
+      <div class="relatorio-topo">
+        <div>
+          <h2>Controle de Avarias</h2>
+          <p class="sub">${ui.esc(nomeFornecedor(registro))}${
+            r.posicao ? ` · posição de ${ui.dataBR(r.posicao)}` : ''}</p>
+        </div>
+        <div class="linha-acoes">
+          <button type="button" id="avarias-exportar" ${linhas.length ? '' : 'disabled'}>
+            Exportar Planilha</button>
+          <button type="button" class="botao-primario" id="avarias-imprimir"
+            ${linhas.length ? '' : 'disabled'}>Gerar Relatório</button>
+        </div>
+      </div>
+      <div class="kpis avarias-kpis">
+        ${cards.map(([rotulo, valor, detalhe], i) => `
+          <div class="kpi${i === 2 ? ' kpi-destaque' : ''}">
+            <div class="rotulo">${ui.esc(rotulo)}</div>
+            <div class="valor">${ui.esc(valor)}</div>
+            <div class="detalhe">${ui.esc(detalhe)}</div>
+          </div>`).join('')}
+      </div>
+      ${linhas.length ? `
+      <div class="avarias-grade">
+        <section class="cartao avarias-donut-cartao">
+          <h3>Valor por loja</h3>
+          <div class="avarias-donut" style="background:${fundoDonut}">
+            <div><strong>${dinheiro(r.valor)}</strong><span>valor total</span></div>
+          </div>
+          <div class="avarias-legenda">
+            ${r.lojas.map((loja, i) => `<div>
+              <span class="avarias-cor" style="background:${cores[i % cores.length]}"></span>
+              <span>${ui.esc(nomeLoja(loja.loja_id))}</span>
+              <strong>${numero(r.valor ? (loja.valor / r.valor) * 100 : 0)}%</strong>
+            </div>`).join('')}
+          </div>
+        </section>
+        <section class="cartao">
+          <h3>Resultado por estabelecimento</h3>
+          <div class="tabela-rolagem"><table>
+            <thead><tr><th>Estabelecimento</th><th class="num">Avarias</th>
+              <th class="num">Quantidade</th><th class="num">% Valor</th>
+              <th class="num">Valor</th><th></th></tr></thead>
+            <tbody>
+              ${r.lojas.map((loja, i) => `<tr>
+                <td>${ui.esc(nomeLoja(loja.loja_id))}</td>
+                <td class="num">${ui.num(loja.registros)}</td>
+                <td class="num">${numero(loja.quantidade)}</td>
+                <td class="num">${numero(r.valor ? (loja.valor / r.valor) * 100 : 0)}%</td>
+                <td class="num">${dinheiro(loja.valor)}</td>
+                <td class="barra-cel"><div class="barra"><div style="width:${
+                  r.valor ? ((loja.valor / r.valor) * 100).toFixed(2) : 0}%;
+                  background:${cores[i % cores.length]}"></div></div></td>
+              </tr>`).join('')}
+            </tbody>
+            <tfoot><tr><th>Total</th><th class="num">${ui.num(r.registros)}</th>
+              <th class="num">${numero(r.quantidade)}</th><th class="num">100,00%</th>
+              <th class="num">${dinheiro(r.valor)}</th><th></th></tr></tfoot>
+          </table></div>
+        </section>
+      </div>
+      <section class="cartao">
+        <div class="cartao-topo"><h3>Avarias</h3>
+          <span class="sub">${ui.num(r.registros)} avaria(s) · ${dinheiro(r.valor)}</span></div>
+        <div class="tabela-rolagem avarias-tabela"><table>
+          <thead><tr><th>SKU</th><th>EAN</th><th>Descrição do Produto</th><th>Loja</th>
+            <th class="num">Valor Unitário</th><th class="num">Quantidade</th>
+            <th class="num">Valor Total</th><th>Data</th><th>Nº Avaria</th></tr></thead>
+          <tbody>
+            ${linhasOrdenadas.map((a) => `<tr>
+              <td>${ui.esc(a.sku || '—')}</td><td class="mono">${ui.esc(a.ean || '—')}</td>
+              <td>${ui.esc(a.descricao || '—')}</td><td>${ui.esc(nomeLoja(a.loja_id))}</td>
+              <td class="num">${dinheiro(a.valor_unitario)}</td>
+              <td class="num">${numero(a.quantidade)}</td>
+              <td class="num">${dinheiro(a.valor_total)}</td>
+              <td>${ui.dataBR(a.data)}</td><td>${ui.esc(a.numero_avaria || '—')}</td>
+            </tr>`).join('')}
+          </tbody>
+          <tfoot><tr><th colspan="5">Total</th><th class="num">${numero(r.quantidade)}</th>
+            <th class="num">${dinheiro(r.valor)}</th><th colspan="2"></th></tr></tfoot>
+        </table></div>
+      </section>` : `
+      <section class="cartao avarias-vazio">
+        <h3>Nenhuma avaria registrada</h3>
+        <p class="sub">Este fornecedor não tem avarias na posição atual.</p>
+      </section>`}`;
+  }
+
+  function exportarAvarias() {
+    if (!fornecedorSelecionado || !avariasAtuais.length) return;
+    const nomeLoja = (id) => nomesLojas?.get(id) || '';
+    const celula = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const linhas = [
+      ['Fornecedor', nomeFornecedor(fornecedorSelecionado)],
+      [],
+      ['SKU', 'EAN', 'Descrição do Produto', 'Loja', 'Valor Unitário',
+        'Quantidade', 'Valor Total', 'Data', 'Nº Avaria'],
+      ...avariasAtuais.map((a) => [a.sku, a.ean, a.descricao, nomeLoja(a.loja_id),
+        numero(a.valor_unitario), numero(a.quantidade), numero(a.valor_total),
+        ui.dataBR(a.data), a.numero_avaria]),
+    ];
+    const csv = `\uFEFF${linhas.map((l) => l.map(celula).join(';')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `avarias-fornecedor-${fornecedorSelecionado.codigo_fornecedor || 'sem-codigo'}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function imprimirAvarias() {
+    if (!fornecedorSelecionado || !avariasAtuais.length) return;
+    const r = resumirAvarias(avariasAtuais);
+    const nomeLoja = (id) => nomesLojas?.get(id) || 'Loja não identificada';
+    document.querySelector('.area-impressao')?.remove();
+    const area = document.createElement('div');
+    area.className = 'area-impressao';
+    area.innerHTML = `
+      <div class="print-topo"><div>
+        <h1>Controle de Avarias</h1>
+        <p class="print-linha"><strong>${ui.esc(nomeFornecedor(fornecedorSelecionado))}</strong></p>
+        <p class="print-linha">Posição de ${ui.dataBR(r.posicao)} ·
+          ${ui.num(r.registros)} registros · ${numero(r.quantidade)} unidades ·
+          <strong>${dinheiro(r.valor)}</strong></p>
+      </div></div>
+      <h2>Resultado por estabelecimento</h2>
+      <table><thead><tr><th>Estabelecimento</th><th class="num">Avarias</th>
+        <th class="num">Quantidade</th><th class="num">Valor</th></tr></thead>
+        <tbody>${r.lojas.map((loja) => `<tr><td>${ui.esc(nomeLoja(loja.loja_id))}</td>
+          <td class="num">${ui.num(loja.registros)}</td>
+          <td class="num">${numero(loja.quantidade)}</td>
+          <td class="num">${dinheiro(loja.valor)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th>Total</th><th class="num">${ui.num(r.registros)}</th>
+          <th class="num">${numero(r.quantidade)}</th>
+          <th class="num">${dinheiro(r.valor)}</th></tr></tfoot></table>
+      <h2>Avarias</h2>
+      <table><thead><tr><th>SKU</th><th>Descrição</th><th>Loja</th>
+        <th class="num">Unitário</th><th class="num">Qtd.</th>
+        <th class="num">Total</th><th>Nº Avaria</th></tr></thead>
+        <tbody>${avariasAtuais.map((a) => `<tr><td>${ui.esc(a.sku || '—')}</td>
+          <td>${ui.esc(a.descricao || '—')}</td><td>${ui.esc(nomeLoja(a.loja_id))}</td>
+          <td class="num">${dinheiro(a.valor_unitario)}</td>
+          <td class="num">${numero(a.quantidade)}</td>
+          <td class="num">${dinheiro(a.valor_total)}</td>
+          <td>${ui.esc(a.numero_avaria || '—')}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th colspan="4">Total</th><th class="num">${numero(r.quantidade)}</th>
+          <th class="num">${dinheiro(r.valor)}</th><th></th></tr></tfoot></table>`;
+    document.body.appendChild(area);
+    window.print();
+  }
+
+  async function atualizarRelatorioAvarias(registro) {
+    if (!relatorioAvarias) return;
+    fornecedorSelecionado = registro;
+    const token = ++relatorioToken;
+    const alvo = raiz.querySelector('#relatorio-avarias');
+    if (!alvo) return;
+    alvo.innerHTML = `<section class="cartao"><h2>Controle de Avarias</h2>
+      <p class="sub">${ui.esc(nomeFornecedor(registro))}</p>
+      <p class="carregando">Carregando avarias…</p></section>`;
+    try {
+      if (!nomesLojas) {
+        const lojas = await listar('arm_lojas', { select: 'id,nome', ordem: 'nome' });
+        nomesLojas = new Map(lojas.map((l) => [l.id, l.nome]));
+      }
+      let linhas = cacheAvarias.get(registro.id);
+      if (!linhas) {
+        linhas = await listar('avarias', {
+          select: 'id,loja_id,sku,ean,descricao,valor_unitario,quantidade,valor_total,numero_avaria,data',
+          eq: { fornecedor_id: registro.id },
+          ordem: 'valor_total', asc: false,
+        });
+        cacheAvarias.set(registro.id, linhas);
+      }
+      if (token !== relatorioToken) return;
+      avariasAtuais = linhas;
+      alvo.innerHTML = htmlRelatorioAvarias(registro, linhas);
+      alvo.querySelector('#avarias-exportar')?.addEventListener('click', exportarAvarias);
+      alvo.querySelector('#avarias-imprimir')?.addEventListener('click', imprimirAvarias);
+    } catch (erro) {
+      if (token !== relatorioToken) return;
+      alvo.innerHTML = `<section class="cartao"><h2>Controle de Avarias</h2>
+        <p class="sub">Não foi possível carregar as avarias de
+        ${ui.esc(nomeFornecedor(registro))}: ${ui.esc(erro.message)}</p></section>`;
+    }
+  }
+
   function selecionar(registro) {
     if (!painelCfg || !registro) return;
     selecionadoId = registro.id;
@@ -153,6 +401,7 @@ export async function render(raiz, ctx, cfg) {
     if (!painel) return;
     painel.innerHTML = htmlPainel(registro);
     if (painelCfg.vendedor) carregarVendedor(registro, ++painelToken);
+    atualizarRelatorioAvarias(registro);
   }
 
   function tabela(linhas = dados) {
@@ -185,6 +434,13 @@ export async function render(raiz, ctx, cfg) {
   }
 
   raiz.innerHTML = `
+    ${relatorioAvarias ? `<div class="abas abas-principais" role="tablist">
+      <button type="button" class="aba ativa" data-aba-principal="fornecedores"
+        role="tab" aria-selected="true">Fornecedores</button>
+      <button type="button" class="aba" data-aba-principal="avarias"
+        role="tab" aria-selected="false">Avarias</button>
+    </div>
+    <section data-pagina="fornecedores">` : ''}
     <div class="cartao">
       <div class="cartao-topo">
         <h2>${dados.length} ${ui.esc(cfg.singular || 'registro')}(s)</h2>
@@ -202,7 +458,33 @@ export async function render(raiz, ctx, cfg) {
         <aside class="painel-lateral" id="painel-lateral">${htmlPainelVazio()}</aside>
         <div id="lista">${tabela()}</div>
       </div>` : `<div id="lista">${tabela()}</div>`}
-    </div>`;
+    </div>
+    ${relatorioAvarias ? `</section>
+    <section data-pagina="avarias" hidden>
+      <div id="relatorio-avarias">
+        <section class="cartao avarias-vazio">
+          <h2>Controle de Avarias</h2>
+          <p class="sub">Selecione um fornecedor na aba Fornecedores para gerar
+            o relatório de avarias dele.</p>
+        </section>
+      </div>
+    </section>` : ''}`;
+
+  if (relatorioAvarias) {
+    for (const botao of raiz.querySelectorAll('[data-aba-principal]')) {
+      botao.addEventListener('click', () => {
+        const alvo = botao.dataset.abaPrincipal;
+        for (const b of raiz.querySelectorAll('[data-aba-principal]')) {
+          const ativa = b === botao;
+          b.classList.toggle('ativa', ativa);
+          b.setAttribute('aria-selected', String(ativa));
+        }
+        for (const pagina of raiz.querySelectorAll('[data-pagina]')) {
+          pagina.hidden = pagina.dataset.pagina !== alvo;
+        }
+      });
+    }
+  }
 
   if (cfg.filtros) {
     const normalizar = (t) => String(t || '').normalize('NFD')
