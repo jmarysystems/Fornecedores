@@ -590,3 +590,35 @@ tbody tr.selecionada:hover { background: #e3eefb; }
 @media (max-width: 1100px) {
   .avarias-grade { grid-template-columns: 1fr; }
 }
+
+/* ---------- relatório produtos por fornecedor ---------- */
+.relatorio-produtos-topo h2 { font-size: 1.15rem; }
+.abas-relatorio {
+  gap: 22px;
+  border-bottom: 1px solid var(--borda);
+  margin-bottom: 16px;
+}
+.abas-relatorio .aba {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 9px 2px;
+}
+.abas-relatorio .aba:hover { background: transparent; color: var(--azul); }
+.abas-relatorio .aba.ativa {
+  background: transparent;
+  border-bottom-color: var(--azul);
+  color: var(--azul);
+}
+.produtos-fornecedor-buscas { max-width: 820px; margin-bottom: 10px; }
+.produtos-fornecedor-contagem { margin: 0 0 8px; }
+.produtos-fornecedor-filtro-tabela { max-width: 420px; margin-bottom: 10px; }
+.produtos-fornecedor-tabela { max-height: 640px; overflow: auto; }
+.produtos-fornecedor-tabela thead th {
+  position: sticky;
+  top: 0;
+  background: var(--superficie);
+  z-index: 1;
+  text-transform: uppercase;
+}
