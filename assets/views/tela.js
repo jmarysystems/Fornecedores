@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261223a';
+import { render as base } from '../crud.js?v=20261223b';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -15,6 +15,28 @@ const CONFIG = {
   ],
   "cep": true,
   "contatos": true,
+  "painelLateral": {
+    "titulo": "Fornecedor selecionado",
+    "vendedor": true,
+    "secoes": [
+      { "titulo": "Prazos", "campos": [
+        { "campo": "prazo_entrega", "rotulo": "Prazo de Entrega (Nota Compra)" },
+        { "campo": "tipo_pagamento", "rotulo": "Tipo de pagamento (Nota Compra)" },
+        { "campo": "prazo_pagamento_dias", "rotulo": "Prazo de pagamento (dias) (Nota Compra)" }
+      ] },
+      { "titulo": "Nota de Devolução", "campos": [
+        { "campo": "aceita_nota_devolucao", "rotulo": "Aceita Nota de Devolução" },
+        { "campo": "forma_pagamento_nota_devolucao", "rotulo": "Forma de Pagamento Nota de Devolução" },
+        { "campo": "prazo_pagamento_nota_devolucao", "rotulo": "Prazo de pagamento Nota de Devolução" }
+      ] },
+      { "titulo": "Avarias", "campos": [
+        { "campo": "paga_avarias", "rotulo": "Paga Avarias" },
+        { "campo": "forma_pagamento_avarias", "rotulo": "Forma de Pagamento Das Avarias" },
+        { "campo": "precisa_fotos_avarias", "rotulo": "Precisa de Fotos das Avarias" },
+        { "campo": "nome_grupo_fotos_avarias", "rotulo": "Nome do Grupo Para Fotos das Avarias" }
+      ] }
+    ]
+  },
   "colunas": [
     { "campo": "codigo_fornecedor", "rotulo": "Código", "classe": "mono" },
     { "campo": "razao_social", "rotulo": "Razão social" },
