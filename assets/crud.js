@@ -49,6 +49,17 @@ export async function render(raiz, ctx, cfg) {
   let relatorioToken = 0;
   const cacheAvarias = new Map();
   let nomesLojas = null;
+  const relatorioProdutosFornecedor = !!cfg.relatorioProdutosFornecedor;
+  const podeEditarProdutos = ctx.pode('cotacao', 'editar')
+    || ctx.pode('produtos', 'editar');
+  let produtosFornecedorAtuais = [];
+  let precoTabeladoAtual = [];
+  let produtosFornecedorToken = 0;
+  const cacheProdutosFornecedor = new Map();
+  let subabaProdutosFornecedor = 'produtos';
+  let filtroCodigoProdutoFornecedor = '';
+  let filtroDescricaoProdutoFornecedor = '';
+  let filtroPrecoTabelado = '';
 
   const normalizarTexto = (t) => String(t || '').normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -391,6 +402,390 @@ export async function render(raiz, ctx, cfg) {
     }
   }
 
+  // ------------------------------------------ relatório produtos por fornecedor
+  function tituloFornecedorCompleto(registro) {
+    const base = nomeFornecedor(registro);
+    const digitos = String(registro.cnpj_cpf || '').replace(/\D/g, '');
+    if (!digitos) return base;
+    let documento = String(registro.cnpj_cpf).trim();
+    let rotulo = '';
+    if (digitos.length === 14) {
+      documento = digitos.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,
+        '$1.$2.$3/$4-$5');
+      rotulo = 'CNPJ ';
+    } else if (digitos.length === 11) {
+      documento = digitos.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,
+        '$1.$2.$3-$4');
+      rotulo = 'CPF ';
+    } else if (digitos.length === 8) {
+      documento = digitos.replace(/^(\d{2})(\d{3})(\d{3})$/, '$1.$2.$3');
+    }
+    return `${base} - ${rotulo}${documento}`;
+  }
+
+  function produtosFornecedorFiltrados() {
+    const codigo = normalizarTexto(filtroCodigoProdutoFornecedor.trim());
+    const descricao = normalizarTexto(filtroDescricaoProdutoFornecedor.trim());
+    return produtosFornecedorAtuais.filter((vinculo) => {
+      const produto = vinculo.produtos || {};
+      if (codigo) {
+        const alvo = normalizarTexto(`${vinculo.codigo_produto_fornecedor || ''} `
+          + `${produto.sku || ''} ${produto.ean || ''}`);
+        if (!alvo.includes(codigo)) return false;
+      }
+      if (descricao && !normalizarTexto(produto.descricao).includes(descricao)) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function precoTabeladoFiltrado() {
+    const termo = normalizarTexto(filtroPrecoTabelado.trim());
+    if (!termo) return precoTabeladoAtual;
+    return precoTabeladoAtual.filter((linha) => normalizarTexto(
+      `${linha.codigo_claeck || ''} ${linha.descricao_claeck || ''} `
+      + `${linha.codigo_fornecedor || ''} ${linha.ean || ''} `
+      + `${linha.descricao_fornecedor || ''}`).includes(termo));
+  }
+
+  function htmlProdutosFornecedor() {
+    const filtrados = produtosFornecedorFiltrados();
+    const temFiltro = !!(filtroCodigoProdutoFornecedor.trim()
+      || filtroDescricaoProdutoFornecedor.trim());
+    return `
+      <div class="grade grade-2 produtos-fornecedor-buscas">
+        <label class="campo"><span>Código do produto (XML fornec., SKU ou EAN)</span>
+          <input type="search" id="produtos-fornecedor-codigo"
+            placeholder="Ex.: 104233 ou 90186"
+            value="${ui.esc(filtroCodigoProdutoFornecedor)}"></label>
+        <label class="campo"><span>Descrição do produto</span>
+          <input type="search" id="produtos-fornecedor-descricao"
+            placeholder="Ex.: PATINHO"
+            value="${ui.esc(filtroDescricaoProdutoFornecedor)}"></label>
+      </div>
+      <p class="sub produtos-fornecedor-contagem">${temFiltro
+        ? `${ui.num(filtrados.length)} produto(s) com esse filtro`
+        : `${ui.num(produtosFornecedorAtuais.length)} produto(s) deste fornecedor`}</p>
+      ${!filtrados.length ? ui.vazio(produtosFornecedorAtuais.length
+        ? 'Nenhum produto encontrado com esse filtro.'
+        : 'Nenhum produto ligado a este fornecedor.')
+      : `<div class="tabela-rolagem produtos-fornecedor-tabela"><table>
+        <thead><tr><th>Código<br>do XML<br>Fornec.</th><th>SKU</th><th>EAN</th>
+          <th>Descrição</th><th>UN.</th><th>Categoria</th><th>Marca</th>
+          ${podeEditarProdutos ? '<th>Editar</th><th></th>' : ''}</tr></thead>
+        <tbody>
+          ${filtrados.map((vinculo) => {
+            const produto = vinculo.produtos || {};
+            return `<tr>
+              <td class="mono">${ui.esc(vinculo.codigo_produto_fornecedor || '—')}</td>
+              <td class="mono">${ui.esc(produto.sku || '—')}</td>
+              <td class="mono">${ui.esc(produto.ean || '—')}</td>
+              <td>${ui.esc(produto.descricao || '—')}</td>
+              <td>${ui.esc(produto.unidade || '—')}</td>
+              <td>${ui.esc(produto.arm_categorias?.descricao || '—')}</td>
+              <td>${ui.esc(produto.arm_marcas?.descricao || '—')}</td>
+              ${podeEditarProdutos ? `<td><button type="button" class="botao-pequeno"
+                  data-editar-vinculo="${ui.esc(vinculo.id)}">Editar</button></td>
+                <td class="acoes"><button type="button"
+                  class="botao-pequeno botao-perigo"
+                  data-remover-vinculo="${ui.esc(vinculo.id)}">Remover</button></td>` : ''}
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>`}`;
+  }
+
+  function htmlPrecoTabelado() {
+    const linhas = precoTabeladoFiltrado();
+    const temFiltro = !!filtroPrecoTabelado.trim();
+    return `
+      <div class="cartao-topo">
+        <h3>Preço Tabelado <span class="sub">${precoTabeladoAtual.length
+          ? (temFiltro
+            ? `· ${ui.num(linhas.length)} de ${ui.num(precoTabeladoAtual.length)} item(ns) com esse filtro`
+            : `· ${ui.num(precoTabeladoAtual.length)} item(ns)`)
+          : '· nenhum item cadastrado'}</span></h3>
+        <div class="linha-acoes">
+          <button type="button" class="botao-pequeno" id="preco-tabelado-exportar"
+            ${linhas.length ? '' : 'disabled'}>Exportar Planilha</button>
+        </div>
+      </div>
+      ${!precoTabeladoAtual.length
+        ? ui.vazio('Nenhum preço tabelado cadastrado para este fornecedor.')
+        : `<label class="campo produtos-fornecedor-filtro-tabela"><span>Filtrar</span>
+            <input type="search" id="preco-tabelado-filtro"
+              placeholder="SKU, EAN ou descrição"
+              value="${ui.esc(filtroPrecoTabelado)}"></label>
+          ${!linhas.length
+            ? '<p class="sub">Nenhum item encontrado com esse filtro.</p>'
+            : `<div class="tabela-rolagem produtos-fornecedor-tabela"><table>
+              <thead><tr><th>Cód. Claeck</th><th>Descrição do Claeck</th>
+                <th>Cód. Fornecedor</th><th>EAN</th>
+                <th>Descrição do Fornecedor</th><th class="num">Custo Unit.</th>
+                <th class="num">Venda Tabela</th>
+                <th class="num">Qtd. Emb.</th></tr></thead>
+              <tbody>
+                ${linhas.map((linha) => `<tr>
+                  <td class="mono">${ui.esc(linha.codigo_claeck || '—')}</td>
+                  <td>${ui.esc(linha.descricao_claeck || '—')}</td>
+                  <td class="mono">${ui.esc(linha.codigo_fornecedor || '—')}</td>
+                  <td class="mono">${ui.esc(linha.ean || '—')}</td>
+                  <td>${ui.esc(linha.descricao_fornecedor || '—')}</td>
+                  <td class="num">${linha.valor_custo == null
+                    ? '—' : numero(linha.valor_custo)}</td>
+                  <td class="num">${linha.valor_venda == null
+                    ? '—' : numero(linha.valor_venda)}</td>
+                  <td class="num">${linha.quantidade_embalagem == null
+                    ? '—' : numero(linha.quantidade_embalagem, 0)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>`}`}`;
+  }
+
+  function baixarCsv(nomeArquivo, linhas) {
+    const celula = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = `\uFEFF${linhas.map((l) => l.map(celula).join(';')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nomeArquivo;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportarProdutosFornecedor() {
+    const linhas = produtosFornecedorFiltrados();
+    if (!fornecedorSelecionado || !linhas.length) return;
+    baixarCsv(
+      `produtos-fornecedor-${fornecedorSelecionado.codigo_fornecedor || 'sem-codigo'}.csv`,
+      [
+        ['Fornecedor', tituloFornecedorCompleto(fornecedorSelecionado)],
+        [],
+        ['Código do XML Fornec.', 'SKU', 'EAN', 'Descrição', 'UN.',
+          'Categoria', 'Marca'],
+        ...linhas.map((vinculo) => {
+          const produto = vinculo.produtos || {};
+          return [vinculo.codigo_produto_fornecedor, produto.sku, produto.ean,
+            produto.descricao, produto.unidade,
+            produto.arm_categorias?.descricao, produto.arm_marcas?.descricao];
+        }),
+      ]);
+  }
+
+  function exportarPrecoTabelado() {
+    const linhas = precoTabeladoFiltrado();
+    if (!fornecedorSelecionado || !linhas.length) return;
+    baixarCsv(
+      `preco-tabelado-fornecedor-${fornecedorSelecionado.codigo_fornecedor || 'sem-codigo'}.csv`,
+      [
+        ['Fornecedor', tituloFornecedorCompleto(fornecedorSelecionado)],
+        [],
+        ['Cód. Claeck', 'Descrição do Claeck', 'Cód. Fornecedor', 'EAN',
+          'Descrição do Fornecedor', 'Custo Unit.', 'Venda Tabela', 'Qtd. Emb.'],
+        ...linhas.map((linha) => [linha.codigo_claeck, linha.descricao_claeck,
+          linha.codigo_fornecedor, linha.ean, linha.descricao_fornecedor,
+          linha.valor_custo == null ? '' : numero(linha.valor_custo),
+          linha.valor_venda == null ? '' : numero(linha.valor_venda),
+          linha.quantidade_embalagem == null
+            ? '' : numero(linha.quantidade_embalagem, 0)]),
+      ]);
+  }
+
+  function editarVinculoProduto(vinculo) {
+    const produto = vinculo.produtos || {};
+    const { fechar, corpo } = ui.modal({
+      titulo: `Editar vínculo — ${produto.sku || ''}`,
+      corpo: `
+        <form id="form-editar-vinculo">
+          <p class="sub">${ui.esc(produto.sku || '')}${produto.sku ? ' - ' : ''}${
+            ui.esc(produto.descricao || '')}</p>
+          ${ui.campoTexto('Código Interno do XML Fornecedor',
+            'codigo_produto_fornecedor', vinculo.codigo_produto_fornecedor || '')}
+          <div class="linha-acoes" style="margin-top:12px">
+            <button type="submit" class="botao-primario">Salvar</button>
+            <button type="button" id="cancelar-vinculo">Cancelar</button>
+          </div>
+        </form>`,
+    });
+    corpo.querySelector('#cancelar-vinculo').addEventListener('click', fechar);
+    corpo.querySelector('#form-editar-vinculo')
+      .addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const botao = ev.target.querySelector('button[type="submit"]');
+        botao.disabled = true;
+        try {
+          const dados = ui.dadosDoForm(ev.target);
+          await atualizar('produto_por_fornecedor', vinculo.id, {
+            codigo_produto_fornecedor: dados.codigo_produto_fornecedor || null,
+          });
+          fechar();
+          ui.toast('Vínculo atualizado.');
+          if (fornecedorSelecionado) {
+            cacheProdutosFornecedor.delete(fornecedorSelecionado.id);
+            await atualizarRelatorioProdutosFornecedor(
+              fornecedorSelecionado, { forcar: true, preservar: true });
+          }
+        } catch (erro) {
+          ui.toast(erro.message, 'erro');
+          botao.disabled = false;
+        }
+      });
+  }
+
+  function desenharRelatorioProdutosFornecedor(registro) {
+    const alvo = raiz.querySelector('#relatorio-produtos-fornecedor');
+    if (!alvo) return;
+    alvo.innerHTML = `
+      <section class="cartao">
+        <div class="relatorio-topo relatorio-produtos-topo">
+          <h2>${ui.esc(tituloFornecedorCompleto(registro))}</h2>
+          <div class="linha-acoes">
+            <button type="button" class="botao-pequeno"
+              id="produtos-fornecedor-exportar"
+              ${produtosFornecedorFiltrados().length ? '' : 'disabled'}>
+              Exportar Planilha</button>
+          </div>
+        </div>
+        <div class="abas abas-relatorio" role="tablist">
+          <button type="button"
+            class="aba${subabaProdutosFornecedor === 'produtos' ? ' ativa' : ''}"
+            data-subaba-produtos="produtos" role="tab"
+            aria-selected="${subabaProdutosFornecedor === 'produtos'}">
+            Produtos (${ui.num(produtosFornecedorAtuais.length)})</button>
+          <button type="button"
+            class="aba${subabaProdutosFornecedor === 'tabela' ? ' ativa' : ''}"
+            data-subaba-produtos="tabela" role="tab"
+            aria-selected="${subabaProdutosFornecedor === 'tabela'}">
+            Preço Tabelado</button>
+        </div>
+        <div id="produtos-fornecedor-conteudo"
+          ${subabaProdutosFornecedor === 'produtos' ? '' : 'hidden'}>
+          ${htmlProdutosFornecedor()}
+        </div>
+        <div id="preco-tabelado-conteudo"
+          ${subabaProdutosFornecedor === 'tabela' ? '' : 'hidden'}>
+          ${htmlPrecoTabelado()}
+        </div>
+      </section>`;
+
+    for (const botao of alvo.querySelectorAll('[data-subaba-produtos]')) {
+      botao.addEventListener('click', () => {
+        subabaProdutosFornecedor = botao.dataset.subabaProdutos;
+        desenharRelatorioProdutosFornecedor(registro);
+      });
+    }
+    alvo.querySelector('#produtos-fornecedor-exportar')
+      ?.addEventListener('click', exportarProdutosFornecedor);
+    alvo.querySelector('#preco-tabelado-exportar')
+      ?.addEventListener('click', exportarPrecoTabelado);
+
+    const ligarBusca = (seletor, aplicar) => {
+      const campo = alvo.querySelector(seletor);
+      campo?.addEventListener('input', () => {
+        const posicao = campo.selectionStart;
+        aplicar(campo.value);
+        desenharRelatorioProdutosFornecedor(registro);
+        const novo = raiz.querySelector(seletor);
+        if (novo) {
+          novo.focus();
+          novo.setSelectionRange(posicao, posicao);
+        }
+      });
+    };
+    ligarBusca('#produtos-fornecedor-codigo', (valor) => {
+      filtroCodigoProdutoFornecedor = valor;
+    });
+    ligarBusca('#produtos-fornecedor-descricao', (valor) => {
+      filtroDescricaoProdutoFornecedor = valor;
+    });
+    ligarBusca('#preco-tabelado-filtro', (valor) => {
+      filtroPrecoTabelado = valor;
+    });
+
+    for (const botao of alvo.querySelectorAll('[data-editar-vinculo]')) {
+      botao.addEventListener('click', () => {
+        const vinculo = produtosFornecedorAtuais
+          .find((v) => String(v.id) === botao.dataset.editarVinculo);
+        if (vinculo) editarVinculoProduto(vinculo);
+      });
+    }
+    for (const botao of alvo.querySelectorAll('[data-remover-vinculo]')) {
+      botao.addEventListener('click', async () => {
+        const vinculo = produtosFornecedorAtuais
+          .find((v) => String(v.id) === botao.dataset.removerVinculo);
+        if (!vinculo) return;
+        const produto = vinculo.produtos || {};
+        if (!window.confirm(`Remover o vínculo do produto ${produto.sku || ''} - `
+          + `${produto.descricao || ''} deste fornecedor?`)) return;
+        botao.disabled = true;
+        try {
+          await excluir('produto_por_fornecedor', vinculo.id);
+          ui.toast('Vínculo removido.');
+          cacheProdutosFornecedor.delete(registro.id);
+          await atualizarRelatorioProdutosFornecedor(
+            registro, { forcar: true, preservar: true });
+        } catch (erro) {
+          ui.toast(erro.message, 'erro');
+          botao.disabled = false;
+        }
+      });
+    }
+  }
+
+  async function atualizarRelatorioProdutosFornecedor(registro, opcoes = {}) {
+    if (!relatorioProdutosFornecedor) return;
+    fornecedorSelecionado = registro;
+    if (!opcoes.preservar) {
+      subabaProdutosFornecedor = 'produtos';
+      filtroCodigoProdutoFornecedor = '';
+      filtroDescricaoProdutoFornecedor = '';
+      filtroPrecoTabelado = '';
+    }
+    const token = ++produtosFornecedorToken;
+    const alvo = raiz.querySelector('#relatorio-produtos-fornecedor');
+    if (!alvo) return;
+    alvo.innerHTML = `<section class="cartao">
+      <h2>${ui.esc(tituloFornecedorCompleto(registro))}</h2>
+      <p class="carregando">Carregando produtos…</p></section>`;
+    try {
+      let dadosRelatorio = opcoes.forcar
+        ? null : cacheProdutosFornecedor.get(registro.id);
+      if (!dadosRelatorio) {
+        const [produtos, tabela] = await Promise.all([
+          listar('produto_por_fornecedor', {
+            select: 'id, produto_id, codigo_produto_fornecedor, '
+              + 'produtos!inner(id, sku, ean, descricao, unidade, ativo, '
+              + 'arm_categorias(descricao), arm_marcas(descricao))',
+            eq: { fornecedor_id: registro.id },
+            ordem: 'id',
+          }),
+          listar('preco_tabelado', {
+            select: 'id, produto_id, codigo_claeck, descricao_claeck, '
+              + 'codigo_fornecedor, ean, descricao_fornecedor, valor_custo, '
+              + 'valor_venda, quantidade_embalagem',
+            eq: { fornecedor_id: registro.id },
+            ordem: 'id',
+          }),
+        ]);
+        tabela.sort((a, b) => String(a.descricao_fornecedor || '')
+          .localeCompare(String(b.descricao_fornecedor || ''), 'pt-BR'));
+        dadosRelatorio = { produtos, tabela };
+        cacheProdutosFornecedor.set(registro.id, dadosRelatorio);
+      }
+      if (token !== produtosFornecedorToken) return;
+      produtosFornecedorAtuais = dadosRelatorio.produtos;
+      precoTabeladoAtual = dadosRelatorio.tabela;
+      desenharRelatorioProdutosFornecedor(registro);
+    } catch (erro) {
+      if (token !== produtosFornecedorToken) return;
+      alvo.innerHTML = `<section class="cartao">
+        <h2>${ui.esc(tituloFornecedorCompleto(registro))}</h2>
+        <p class="sub">Não foi possível carregar os produtos deste fornecedor:
+          ${ui.esc(erro.message)}</p></section>`;
+    }
+  }
+
   function selecionar(registro) {
     if (!painelCfg || !registro) return;
     selecionadoId = registro.id;
@@ -402,6 +797,7 @@ export async function render(raiz, ctx, cfg) {
     painel.innerHTML = htmlPainel(registro);
     if (painelCfg.vendedor) carregarVendedor(registro, ++painelToken);
     atualizarRelatorioAvarias(registro);
+    atualizarRelatorioProdutosFornecedor(registro);
   }
 
   function tabela(linhas = dados) {
@@ -433,12 +829,17 @@ export async function render(raiz, ctx, cfg) {
         : ''}`;
   }
 
+  const temAbasPrincipais = relatorioAvarias || relatorioProdutosFornecedor;
   raiz.innerHTML = `
-    ${relatorioAvarias ? `<div class="abas abas-principais" role="tablist">
+    ${temAbasPrincipais ? `<div class="abas abas-principais" role="tablist">
       <button type="button" class="aba ativa" data-aba-principal="fornecedores"
         role="tab" aria-selected="true">Fornecedores</button>
-      <button type="button" class="aba" data-aba-principal="avarias"
-        role="tab" aria-selected="false">Avarias</button>
+      ${relatorioProdutosFornecedor ? `<button type="button" class="aba"
+        data-aba-principal="produtos-fornecedor" role="tab"
+        aria-selected="false">Produtos Por Fornecedor</button>` : ''}
+      ${relatorioAvarias ? `<button type="button" class="aba"
+        data-aba-principal="avarias" role="tab"
+        aria-selected="false">Avarias</button>` : ''}
     </div>
     <section data-pagina="fornecedores">` : ''}
     <div class="cartao">
@@ -459,8 +860,17 @@ export async function render(raiz, ctx, cfg) {
         <div id="lista">${tabela()}</div>
       </div>` : `<div id="lista">${tabela()}</div>`}
     </div>
-    ${relatorioAvarias ? `</section>
-    <section data-pagina="avarias" hidden>
+    ${temAbasPrincipais ? `</section>
+    ${relatorioProdutosFornecedor ? `<section data-pagina="produtos-fornecedor" hidden>
+      <div id="relatorio-produtos-fornecedor">
+        <section class="cartao avarias-vazio">
+          <h2>Produtos Por Fornecedor</h2>
+          <p class="sub">Selecione um fornecedor na aba Fornecedores para gerar
+            o relatório de produtos dele.</p>
+        </section>
+      </div>
+    </section>` : ''}
+    ${relatorioAvarias ? `<section data-pagina="avarias" hidden>
       <div id="relatorio-avarias">
         <section class="cartao avarias-vazio">
           <h2>Controle de Avarias</h2>
@@ -468,9 +878,9 @@ export async function render(raiz, ctx, cfg) {
             o relatório de avarias dele.</p>
         </section>
       </div>
-    </section>` : ''}`;
+    </section>` : ''}` : ''}`;
 
-  if (relatorioAvarias) {
+  if (temAbasPrincipais) {
     for (const botao of raiz.querySelectorAll('[data-aba-principal]')) {
       botao.addEventListener('click', () => {
         const alvo = botao.dataset.abaPrincipal;
