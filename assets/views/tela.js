@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261220a';
+import { render as base } from '../crud.js?v=20261223a';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -41,28 +41,28 @@ const CONFIG = {
         { "valor": "a_vista", "rotulo": "À vista" }
       ] },
     { "campo": "prazo_pagamento_dias", "rotulo": "Prazo de pagamento (dias) (Nota Compra)", "tipo": "numero", "aba": "Prazos" },
-    { "campo": "aceita_nota_devolucao", "rotulo": "Aceita Nota de Devolução", "tipo": "opcoes", "aba": "Prazos",
+    { "campo": "aceita_nota_devolucao", "rotulo": "Aceita Nota de Devolução", "tipo": "opcoes", "aba": "Nota de Devolução",
       "opcoes": [
         { "valor": "", "rotulo": "Não Informado" },
         { "valor": "SIM", "rotulo": "SIM" },
         { "valor": "NÃO", "rotulo": "NÃO" }
       ] },
-    { "campo": "forma_pagamento_nota_devolucao", "rotulo": "Forma de Pagamento Nota de Devolução", "aba": "Prazos" },
-    { "campo": "prazo_pagamento_nota_devolucao", "rotulo": "Prazo de pagamento Nota de Devolução", "aba": "Prazos" },
-    { "campo": "paga_avarias", "rotulo": "Paga Avarias", "tipo": "opcoes", "aba": "Prazos",
+    { "campo": "forma_pagamento_nota_devolucao", "rotulo": "Forma de Pagamento Nota de Devolução", "aba": "Nota de Devolução" },
+    { "campo": "prazo_pagamento_nota_devolucao", "rotulo": "Prazo de pagamento Nota de Devolução", "aba": "Nota de Devolução" },
+    { "campo": "paga_avarias", "rotulo": "Paga Avarias", "tipo": "opcoes", "aba": "Avarias",
       "opcoes": [
         { "valor": "", "rotulo": "Não Informado" },
         { "valor": "SIM", "rotulo": "SIM" },
         { "valor": "NÃO", "rotulo": "NÃO" }
       ] },
-    { "campo": "forma_pagamento_avarias", "rotulo": "Forma de Pagamento Das Avarias", "aba": "Prazos" },
-    { "campo": "precisa_fotos_avarias", "rotulo": "Precisa de Fotos das Avarias", "tipo": "opcoes", "aba": "Prazos",
+    { "campo": "forma_pagamento_avarias", "rotulo": "Forma de Pagamento Das Avarias", "aba": "Avarias" },
+    { "campo": "precisa_fotos_avarias", "rotulo": "Precisa de Fotos das Avarias", "tipo": "opcoes", "aba": "Avarias",
       "opcoes": [
         { "valor": "", "rotulo": "Não Informado" },
         { "valor": "SIM", "rotulo": "SIM" },
         { "valor": "NÃO", "rotulo": "NÃO" }
       ] },
-    { "campo": "nome_grupo_fotos_avarias", "rotulo": "Nome do Grupo Para Fotos das Avarias", "aba": "Prazos",
+    { "campo": "nome_grupo_fotos_avarias", "rotulo": "Nome do Grupo Para Fotos das Avarias", "aba": "Avarias",
       "mostrarSe": { "campo": "precisa_fotos_avarias", "valor": "SIM" } },
     { "campo": "observacoes", "rotulo": "Observações" },
     { "campo": "ativo", "rotulo": "Ativo", "tipo": "check" },
