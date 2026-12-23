@@ -120,7 +120,7 @@ export async function render(raiz, ctx, cfg) {
           registro.codigo_fornecedor ? ' - ' : ''}${ui.esc(registro.razao_social || '')}</h3>
         ${subtitulo ? `<p class="sub">${ui.esc(subtitulo)}</p>` : ''}
       </div>
-      ${secoes}${vendedor}`;
+      ${vendedor}${secoes}`;
   }
 
   async function carregarVendedor(registro, token) {
