@@ -34,6 +34,21 @@ export async function render(raiz, ctx, cfg) {
 
   const dados = await listar(cfg.tabela, { select: cfg.select || '*', ordem: cfg.ordem });
 
+  if ((cfg.filtros || []).some((f) => f.tipo === 'vendedor')) {
+    listar('fornecedor_contatos', { select: 'fornecedor_id,nome,cargo', ordem: 'nome' })
+      .then((contatos) => {
+        for (const c of contatos) {
+          if (!String(c.cargo || '').toLowerCase().includes('vendedor')) continue;
+          const atual = nomesVendedores.get(c.fornecedor_id) || [];
+          atual.push(c.nome || '');
+          nomesVendedores.set(c.fornecedor_id, atual);
+        }
+        vendedoresCarregados = true;
+        const campo = raiz.querySelector('#filtro-vendedor');
+        if (campo?.value.trim()) campo.dispatchEvent(new Event('input'));
+      }).catch(() => { vendedoresCarregados = true; });
+  }
+
   // ---------------------------------------------------------- painel lateral
   // cfg.painelLateral: { titulo, secoes: [{ titulo, campos: [{ campo, rotulo }] }],
   //                      vendedor: true } — clicar numa linha mostra os dados
@@ -43,6 +58,8 @@ export async function render(raiz, ctx, cfg) {
   let selecionadoId = null;
   let painelToken = 0;
   const cacheVendedores = new Map();
+  const nomesVendedores = new Map();
+  let vendedoresCarregados = false;
   const relatorioAvarias = !!cfg.relatorioAvarias;
   let fornecedorSelecionado = null;
   let avariasAtuais = [];
@@ -849,7 +866,7 @@ export async function render(raiz, ctx, cfg) {
           <button type="button" class="botao-primario" id="novo">Novo ${ui.esc(cfg.singular || 'registro')}</button>
         </div>` : ''}
       </div>
-      ${cfg.filtros ? `<div class="grade grade-2">
+      ${cfg.filtros ? `<div class="grade" style="grid-template-columns:repeat(${cfg.filtros.length},minmax(0,1fr))">
         ${cfg.filtros.map((f) => `<label class="campo"><span>${ui.esc(f.rotulo)}</span>
           <input type="search" id="filtro-${ui.esc(f.id)}"
             placeholder="${ui.esc(f.exemplo || '')}"></label>`).join('')}
@@ -912,6 +929,11 @@ export async function render(raiz, ctx, cfg) {
           return String(d[f.campo] ?? '') === termo
             || (digitos && String(d[f.documento] ?? '')
               .replace(/\D/g, '').startsWith(digitos));
+        }
+        if (f.tipo === 'vendedor') {
+          if (!vendedoresCarregados) return false;
+          const alvoVendedor = normalizar((nomesVendedores.get(d.id) || []).join(' '));
+          return alvoVendedor.includes(normalizar(termo));
         }
         const alvo = normalizar(f.campos.map((c) => d[c] ?? '').join(' '));
         return alvo.includes(normalizar(termo));
