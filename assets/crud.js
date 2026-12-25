@@ -1,5 +1,5 @@
 // Tela genérica de cadastro: lista, filtro, abas, formulário e exclusão.
-import { listar, criar, atualizar, excluir } from './api.js?v=20261218a';
+import { sb, listar, criar, atualizar, excluir } from './api.js?v=20261218a';
 import * as ui from './ui.js?v=20261218a';
 
 const rotuloDe = (listas, de, id) => {
@@ -342,45 +342,434 @@ export async function render(raiz, ctx, cfg) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function imprimirAvarias() {
+
+  const hojeISO = () => { const d=new Date(); const p=(n)=>String(n).padStart(2,'0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
+  let lojaId=''; let termoCodigo=''; let termoDescricao='';
+  let termoCodFornecedor=''; let termoFornecedor='';
+
+  const CORES_RELATORIO = ['#2563eb', '#7c3aed', '#0891b2', '#d97706'];
+  const qtdRelatorio = (v) => ui.num(v, 3).replace(/,?0+$/, '');
+
+  function agruparRelatorio(linhas, chaveFn, rotuloVazio) {
+    const mapa = new Map();
+    for (const a of linhas) {
+      const chave = chaveFn(a) || rotuloVazio;
+      const grupo = mapa.get(chave)
+        || { rotulo: chave, registros: 0, quantidade: 0, valor: 0 };
+      grupo.registros += 1;
+      grupo.quantidade += Number(a.quantidade) || 0;
+      grupo.valor += Number(a.valor_total) || 0;
+      mapa.set(chave, grupo);
+    }
+    return [...mapa.values()].sort((x, y) => y.valor - x.valor);
+  }
+
+  function gerarHtmlRelatorio(linhas) {
+    const totalRegistros = linhas.length;
+    const totalValor = linhas.reduce((s, a) => s + (Number(a.valor_total) || 0), 0);
+    const totalQtd = linhas.reduce((s, a) => s + (Number(a.quantidade) || 0), 0);
+    const lojasComAvaria = new Set(linhas.map((a) => a.loja_id).filter(Boolean)).size;
+    const posicao = linhas.reduce(
+      (max, a) => (a.data && a.data > max ? a.data : max), '');
+    const pct = (valor) => (totalValor > 0 ? (valor / totalValor) * 100 : 0);
+
+    const porLoja = agruparRelatorio(
+      linhas, (a) => nomesLojas?.get(a.loja_id), 'Sem estabelecimento');
+    const porFornecedor = agruparRelatorio(
+      linhas,
+      (a) => [a.cod_fornecedor, a.fornecedor].filter(Boolean).join(' - '),
+      'Sem fornecedor');
+    const porCategoria = agruparRelatorio(
+      linhas, (a) => a.categoria, 'SEM CATEGORIA');
+
+    // Título: acrescenta código e nome quando a pesquisa/resultados são de
+    // um único fornecedor; se a busca textual alcançar vários, usa o termo.
+    const fornecedoresUnicos = new Map();
+    for (const a of linhas) {
+      const codigo = String(a.cod_fornecedor || '').trim();
+      const nome = String(a.fornecedor || '').trim();
+      fornecedoresUnicos.set(`${codigo}||${nome}`, { codigo, nome });
+    }
+    const termosFornecedor = [termoCodFornecedor, termoFornecedor]
+      .map((t) => t.trim()).filter(Boolean);
+    let sufixoTitulo = '';
+    const listaFornecedores = [...fornecedoresUnicos.values()]
+      .filter((f) => f.codigo || f.nome);
+    // Pesquisa por código: código exato manda no título (o ilike pode
+    // alcançar códigos parecidos, ex.: 249 também casa 1249).
+    const codigoPesquisado = termoCodFornecedor.trim();
+    const exato = codigoPesquisado
+      ? listaFornecedores.find((f) => f.codigo === codigoPesquisado)
+      : null;
+    const escolhido = exato
+      || (listaFornecedores.length === 1 ? listaFornecedores[0] : null);
+    if (escolhido) {
+      const rotulo = [escolhido.codigo, escolhido.nome]
+        .filter(Boolean).join(' - ');
+      if (rotulo) sufixoTitulo = ` — ${rotulo}`;
+    } else if (termosFornecedor.length && listaFornecedores.length) {
+      // Vários fornecedores na pesquisa: código e nome de cada um (até 3).
+      const rotulos = listaFornecedores.slice(0, 3)
+        .map((f) => [f.codigo, f.nome].filter(Boolean).join(' - '));
+      sufixoTitulo = ` — ${rotulos.join(' · ')}`
+        + (listaFornecedores.length > 3
+          ? ` · +${listaFornecedores.length - 3} fornecedor(es)` : '');
+    }
+    const titulo = `Controle de Avarias${sufixoTitulo}`;
+    const unicoFornecedor = !!escolhido;
+
+    const filtros = [];
+    if (lojaId) filtros.push(nomesLojas?.get(lojaId) || 'loja selecionada');
+    if (termoCodigo.trim()) filtros.push(`SKU/EAN "${termoCodigo.trim()}"`);
+    if (termoDescricao.trim()) filtros.push(`descrição "${termoDescricao.trim()}"`);
+    if (termoCodFornecedor.trim()) {
+      filtros.push(`código do fornecedor "${termoCodFornecedor.trim()}"`);
+    }
+    if (termoFornecedor.trim()) {
+      filtros.push(`fornecedor "${termoFornecedor.trim()}"`);
+    }
+    const resumoFiltros = filtros.length ? filtros.join(' · ') : 'todas as avarias';
+    const subtitulo = `Claeck Supermercados · ${resumoFiltros}`
+      + ` · posição de ${ui.dataBR(posicao)} · gerado em ${ui.dataBR(hojeISO())}`;
+
+    const kpis = [
+      ['Avarias registradas', ui.num(totalRegistros, 0), 'registros lançados', ''],
+      ['Quantidade total', qtdRelatorio(totalQtd), 'unidades avariadas', ''],
+      ['Valor total', dinheiro(totalValor), 'soma das avarias', 'hl'],
+      ['Lojas com avaria', ui.num(lojasComAvaria, 0), 'estabelecimentos com registro', ''],
+      ['Valor médio por registro',
+        dinheiro(totalRegistros ? totalValor / totalRegistros : 0),
+        'ticket médio da avaria', ''],
+      ['Custo médio por unidade', dinheiro(totalQtd ? totalValor / totalQtd : 0),
+        'valor ÷ quantidade', ''],
+    ];
+
+    const R = 15.915;
+    let desloc = 0;
+    const segmentos = porLoja.map((l, i) => {
+      const p = pct(l.valor);
+      const traco = Math.max(p - 0.4, 0);
+      const segmento = `<circle cx="21" cy="21" r="${R}" fill="none"
+        stroke="${CORES_RELATORIO[i % CORES_RELATORIO.length]}" stroke-width="6"
+        stroke-dasharray="${traco} ${100 - traco}"
+        stroke-dashoffset="${25 - desloc}">
+        <title>${ui.esc(l.rotulo)}: ${ui.esc(ui.pct(p))}</title></circle>`;
+      desloc += p;
+      return segmento;
+    }).join('');
+    const rosca = `
+      <svg width="200" height="200" viewBox="0 0 42 42" role="img"
+           aria-label="Participação de cada loja no valor das avarias">
+        <circle cx="21" cy="21" r="${R}" fill="none" stroke="#e8edf5" stroke-width="6"/>
+        ${segmentos}
+        <text x="21" y="20.5" text-anchor="middle" font-size="3.6" font-weight="700"
+              fill="#0f1b2d">${ui.esc(dinheiro(totalValor))}</text>
+        <text x="21" y="25" text-anchor="middle" font-size="2.2" fill="#64748b">valor total</text>
+      </svg>
+      <div class="legend">
+        ${porLoja.map((l, i) => `<div>
+          <i style="background:${CORES_RELATORIO[i % CORES_RELATORIO.length]}"></i>
+          ${ui.esc(l.rotulo)}<b>${ui.esc(ui.pct(pct(l.valor)))}</b></div>`).join('')}
+      </div>`;
+
+    const maxLoja = Math.max(...porLoja.map((l) => l.valor), 0);
+    const tabelaLojas = `
+      <div class="scroll"><table>
+        <thead><tr>
+          <th>Estabelecimento</th><th>Avarias</th><th>Quantidade</th>
+          <th>% valor</th><th>Valor</th><th></th>
+        </tr></thead>
+        <tbody>
+          ${porLoja.map((l) => `<tr>
+            <td>${ui.esc(l.rotulo)}</td>
+            <td>${ui.esc(ui.num(l.registros, 0))}</td>
+            <td>${ui.esc(qtdRelatorio(l.quantidade))}</td>
+            <td>${ui.esc(ui.pct(pct(l.valor)))}</td>
+            <td>${ui.esc(dinheiro(l.valor))}</td>
+            <td style="width:140px"><div class="bar"><i style="width:${
+              maxLoja > 0 ? Math.max(2, (l.valor / maxLoja) * 100) : 0}%"></i></div></td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot><tr>
+          <td>Total</td>
+          <td>${ui.esc(ui.num(totalRegistros, 0))}</td>
+          <td>${ui.esc(qtdRelatorio(totalQtd))}</td>
+          <td>100,00%</td>
+          <td>${ui.esc(dinheiro(totalValor))}</td>
+          <td></td>
+        </tr></tfoot>
+      </table></div>`;
+
+    const topCategorias = porCategoria.slice(0, 4);
+    const somaTopCategorias = topCategorias.reduce((s, c) => s + c.valor, 0);
+    const topFornecedores = porFornecedor.slice(0, 2);
+    const somaTopFornecedores = topFornecedores.reduce((s, f) => s + f.valor, 0);
+    const lojaMaiorValor = porLoja[0];
+    const lojaMaiorMedia = [...porLoja].sort(
+      (a, b) => (b.valor / b.registros) - (a.valor / a.registros))[0];
+    const categoriaMaiorTicket = [...porCategoria].sort(
+      (a, b) => (b.valor / b.registros) - (a.valor / a.registros))[0];
+    const nomes = (grupos) => grupos.map((g) => g.rotulo).join(', ');
+
+    const insights = [
+      ['◎', 'Concentração por categoria',
+        topCategorias.length === 1
+          ? `A maior categoria (${nomes(topCategorias)}) soma `
+            + `${ui.pct(pct(somaTopCategorias))} do valor perdido.`
+          : `As ${topCategorias.length} maiores categorias (${nomes(topCategorias)}) `
+            + `somam ${ui.pct(pct(somaTopCategorias))} do valor perdido.`],
+      ['▦', 'Concentração por fornecedor',
+        topFornecedores.length === 1
+          ? `${nomes(topFornecedores)} responde por `
+            + `${ui.pct(pct(somaTopFornecedores))} do valor total. `
+            + 'Boa base para negociar trocas e bonificações.'
+          : `${nomes(topFornecedores)} respondem por `
+            + `${ui.pct(pct(somaTopFornecedores))} do valor total. `
+            + 'Boa base para negociar trocas e bonificações.'],
+      ['▤', 'Loja em destaque',
+        `${lojaMaiorValor.rotulo} lidera em valor (${dinheiro(lojaMaiorValor.valor)}). `
+        + `Já ${lojaMaiorMedia.rotulo} tem a maior avaria média por registro: `
+        + `${dinheiro(lojaMaiorMedia.valor / lojaMaiorMedia.registros)}.`],
+      ['⚠', 'Categoria de maior ticket',
+        `${categoriaMaiorTicket.rotulo} tem a avaria mais cara por registro `
+        + `(${dinheiro(categoriaMaiorTicket.valor / categoriaMaiorTicket.registros)}), `
+        + `com ${ui.num(categoriaMaiorTicket.registros, 0)} `
+        + `${categoriaMaiorTicket.registros === 1 ? 'ocorrência' : 'ocorrências'}.`],
+    ];
+
+    // Produtos ordenados por fornecedor e, dentro dele, data mais recente.
+    const produtos = [...linhas].sort((a, b) => {
+      const fornA = [a.cod_fornecedor, a.fornecedor].filter(Boolean).join(' - ');
+      const fornB = [b.cod_fornecedor, b.fornecedor].filter(Boolean).join(' - ');
+      return fornA.localeCompare(fornB, 'pt-BR', { sensitivity: 'base' })
+        || String(b.data || '').localeCompare(String(a.data || ''))
+        || String(a.descricao || '').localeCompare(
+          String(b.descricao || ''), 'pt-BR', { sensitivity: 'base' });
+    });
+
+    return `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${ui.esc(titulo)}</title>
+<style>
+:root{--bg:#f3f5f9;--card:#fff;--ink:#0f1b2d;--mut:#64748b;--line:#e5e9f0;
+--acc:#2563eb;--acc2:#7c3aed;--track:#e8edf5;--shadow:0 1px 3px rgba(15,27,45,.08)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;
+justify-content:space-between;margin-bottom:20px}
+h1{margin:0;font-size:24px;letter-spacing:-.02em}
+h1 small{display:block;font-size:13px;font-weight:500;color:var(--mut);
+letter-spacing:0;margin-top:2px}
+.btn{background:var(--card);color:var(--ink);border:1px solid var(--line);
+border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer;box-shadow:var(--shadow)}
+.grid{display:grid;gap:14px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+padding:18px;box-shadow:var(--shadow)}
+.kpi .l{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--mut);
+text-transform:uppercase}
+.kpi .v{font-size:26px;font-weight:750;letter-spacing:-.02em;margin:4px 0 2px}
+.kpi .s{font-size:12px;color:var(--mut)}
+.kpi.hl{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;border:0}
+.kpi.hl .l,.kpi.hl .s{color:rgba(255,255,255,.8)}
+h2{margin:0 0 14px;font-size:16px}
+h2 span{font-weight:500;color:var(--mut);font-size:12px;margin-left:6px}
+.two{grid-template-columns:minmax(260px,360px) 1fr;margin-bottom:14px}
+.ins{grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:14px}
+@media(max-width:760px){.two{grid-template-columns:1fr}}
+.donut{display:flex;flex-direction:column;align-items:center;gap:14px}
+.legend{width:100%;display:grid;gap:6px}
+.legend div{display:flex;align-items:center;gap:8px;font-size:13px}
+.legend i{width:10px;height:10px;border-radius:3px;flex:none}
+.legend b{margin-left:auto}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:620px}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);
+text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);font-weight:700}
+td{padding:11px 10px;border-bottom:1px solid var(--line);text-align:right;
+font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+tr:last-child td{border-bottom:0}
+tfoot td{font-weight:700}
+.bar{height:8px;border-radius:99px;background:var(--track);overflow:hidden;min-width:90px}
+.bar i{display:block;height:100%;border-radius:99px;
+background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.insight{display:flex;gap:12px}
+.insight .ic{font-size:22px}
+.insight p{margin:2px 0 0;color:var(--mut);font-size:13px}
+.insight strong{font-size:14px}
+.produtos table{min-width:1080px;font-size:12.5px}
+.produtos th,.produtos td{text-align:left;padding:8px}
+.produtos th.num,.produtos td.num{text-align:right;white-space:nowrap}
+.foot{color:var(--mut);font-size:12px;text-align:center;margin-top:20px}
+@page{size:A4 landscape;margin:10mm}
+@media print{
+body{background:#fff;font-size:12px}
+.wrap{max-width:none;padding:0}
+.no-print{display:none!important}
+.card{box-shadow:none;break-inside:avoid}
+.produtos{break-inside:auto}
+.kpis{grid-template-columns:repeat(6,1fr)}
+.kpi .v{font-size:19px}
+.two{grid-template-columns:300px 1fr}
+.ins{grid-template-columns:repeat(4,1fr)}
+.scroll{overflow:visible}
+table{min-width:0}
+.produtos table{min-width:0;font-size:10.5px}
+.produtos th,.produtos td{padding:5px 6px}
+thead{display:table-header-group}
+tr{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>${ui.esc(titulo)}<small>${ui.esc(subtitulo)}</small></h1>
+<button class="btn no-print" type="button" onclick="window.print()">Imprimir / salvar PDF</button>
+</header>
+
+<section class="grid kpis">
+${kpis.map((k) => `<div class="card kpi ${ui.esc(k[3])}">
+<div class="l">${ui.esc(k[0])}</div>
+<div class="v">${ui.esc(k[1])}</div>
+<div class="s">${ui.esc(k[2])}</div>
+</div>`).join('')}
+</section>
+
+<section class="grid two">
+<div class="card"><h2>Valor por loja</h2><div class="donut">${rosca}</div></div>
+<div class="card"><h2>Resultado por estabelecimento</h2>${tabelaLojas}</div>
+</section>
+
+<section class="grid ins">
+${insights.map((i) => `<div class="card insight">
+<div class="ic" aria-hidden="true">${ui.esc(i[0])}</div>
+<div><strong>${ui.esc(i[1])}</strong><p>${ui.esc(i[2])}</p></div>
+</div>`).join('')}
+</section>
+
+<section class="card produtos">
+<h2>Produtos <span>${ui.esc(ui.num(totalRegistros, 0))} registro(s)</span></h2>
+<div class="scroll"><table>
+<thead><tr>
+<th>SKU</th><th>EAN</th><th>Descrição do Produto</th><th>Loja</th>
+${unicoFornecedor ? '' : '<th>Fornecedor</th>'}<th class="num">Valor Unitário</th>
+<th class="num">Quantidade</th><th class="num">Valor Total</th>
+</tr></thead>
+<tbody>
+${produtos.map((a) => `<tr>
+<td>${ui.esc(a.sku || '—')}</td>
+<td>${ui.esc(a.ean || '—')}</td>
+<td>${ui.esc(a.descricao || '—')}</td>
+<td>${ui.esc(nomesLojas?.get(a.loja_id) || '—')}</td>
+${unicoFornecedor ? '' : `<td>${ui.esc([a.cod_fornecedor, a.fornecedor].filter(Boolean).join(' - ') || '—')}</td>`}
+<td class="num">${ui.esc(dinheiro(a.valor_unitario))}</td>
+<td class="num">${ui.esc(qtdRelatorio(a.quantidade))}</td>
+<td class="num">${ui.esc(dinheiro(a.valor_total))}</td>
+</tr>`).join('')}
+</tbody>
+<tfoot><tr>
+<td colspan="${unicoFornecedor ? 5 : 6}">Total (${ui.esc(ui.num(totalRegistros, 0))} registro(s))</td>
+<td class="num">${ui.esc(qtdRelatorio(totalQtd))}</td>
+<td class="num">${ui.esc(dinheiro(totalValor))}</td>
+</tr></tfoot>
+</table></div>
+</section>
+
+<p class="foot">Valores em R$ · relatório gerado a partir dos filtros da pesquisa ·
+desenvolvido para JMarySystems</p>
+</div>
+</body>
+</html>`;
+  }
+
+  function base64UTF8(texto) {
+    const bytes = new TextEncoder().encode(texto);
+    let binario = '';
+    const bloco = 8192;
+    for (let i = 0; i < bytes.length; i += bloco) {
+      binario += String.fromCharCode.apply(null, bytes.subarray(i, i + bloco));
+    }
+    return btoa(binario);
+  }
+
+  function carimboData() {
+    const agora = new Date();
+    const dois = (n) => String(n).padStart(2, '0');
+    return `${agora.getFullYear()}${dois(agora.getMonth() + 1)}${dois(agora.getDate())}`
+      + `-${dois(agora.getHours())}${dois(agora.getMinutes())}${dois(agora.getSeconds())}`;
+  }
+
+  async function publicarTemporario(html, prefixo) {
+    const { data, error } = await sb.from('config_publicacao')
+      .select('github_token').eq('id', 1).maybeSingle();
+    if (error || !data?.github_token) {
+      throw new Error('Token de publicação não configurado.');
+    }
+    const nome = `${prefixo}-${carimboData()}.html`;
+    const resposta = await fetch(
+      `https://api.github.com/repos/jmarysystems/temporario/contents/${nome}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${data.github_token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: `Relatório ${nome}`,
+          content: base64UTF8(html),
+        }),
+      });
+    if (!resposta.ok) {
+      const erro = await resposta.json().catch(() => ({}));
+      throw new Error(erro.message || `GitHub ${resposta.status}`);
+    }
+    return `https://www.jmarysystems.com.br/temporario/${nome}`;
+  }
+
+  async function esperarPublicacao(url) {
+    const limite = Date.now() + 180000;
+    while (Date.now() < limite) {
+      try {
+        const resposta = await fetch(`${url}?v=${Date.now()}`,
+          { cache: 'no-store' });
+        if (resposta.ok) return true;
+      } catch { /* ainda publicando */ }
+      await new Promise((ok) => { setTimeout(ok, 5000); });
+    }
+    return false;
+  }
+
+  async function gerarRelatorioAvarias(botao) {
     if (!fornecedorSelecionado || !avariasAtuais.length) return;
-    const r = resumirAvarias(avariasAtuais);
-    const nomeLoja = (id) => nomesLojas?.get(id) || 'Loja não identificada';
-    document.querySelector('.area-impressao')?.remove();
-    const area = document.createElement('div');
-    area.className = 'area-impressao';
-    area.innerHTML = `
-      <div class="print-topo"><div>
-        <h1>Controle de Avarias</h1>
-        <p class="print-linha"><strong>${ui.esc(nomeFornecedor(fornecedorSelecionado))}</strong></p>
-        <p class="print-linha">Posição de ${ui.dataBR(r.posicao)} ·
-          ${ui.num(r.registros)} registros · ${numero(r.quantidade)} unidades ·
-          <strong>${dinheiro(r.valor)}</strong></p>
-      </div></div>
-      <h2>Resultado por estabelecimento</h2>
-      <table><thead><tr><th>Estabelecimento</th><th class="num">Avarias</th>
-        <th class="num">Quantidade</th><th class="num">Valor</th></tr></thead>
-        <tbody>${r.lojas.map((loja) => `<tr><td>${ui.esc(nomeLoja(loja.loja_id))}</td>
-          <td class="num">${ui.num(loja.registros)}</td>
-          <td class="num">${numero(loja.quantidade)}</td>
-          <td class="num">${dinheiro(loja.valor)}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><th>Total</th><th class="num">${ui.num(r.registros)}</th>
-          <th class="num">${numero(r.quantidade)}</th>
-          <th class="num">${dinheiro(r.valor)}</th></tr></tfoot></table>
-      <h2>Avarias</h2>
-      <table><thead><tr><th>SKU</th><th>Descrição</th><th>Loja</th>
-        <th class="num">Unitário</th><th class="num">Qtd.</th>
-        <th class="num">Total</th><th>Nº Avaria</th></tr></thead>
-        <tbody>${avariasAtuais.map((a) => `<tr><td>${ui.esc(a.sku || '—')}</td>
-          <td>${ui.esc(a.descricao || '—')}</td><td>${ui.esc(nomeLoja(a.loja_id))}</td>
-          <td class="num">${dinheiro(a.valor_unitario)}</td>
-          <td class="num">${numero(a.quantidade)}</td>
-          <td class="num">${dinheiro(a.valor_total)}</td>
-          <td>${ui.esc(a.numero_avaria || '—')}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><th colspan="4">Total</th><th class="num">${numero(r.quantidade)}</th>
-          <th class="num">${dinheiro(r.valor)}</th><th></th></tr></tfoot></table>`;
-    document.body.appendChild(area);
-    window.print();
+    termoCodFornecedor = String(fornecedorSelecionado.codigo_fornecedor || '');
+    const linhas = avariasAtuais.map((a) => ({ ...a,
+      cod_fornecedor: termoCodFornecedor,
+      fornecedor: fornecedorSelecionado.razao_social || '' }));
+    const janela = window.open('', '_blank');
+    if (janela) { try { janela.document.title='Gerando relatório…';
+      janela.document.body.textContent='Gerando relatório…'; } catch {} }
+    const textoOriginal = botao.textContent;
+    botao.disabled = true; botao.textContent = 'Gerando relatório…';
+    try {
+      botao.textContent = 'Publicando relatório…';
+      const url = await publicarTemporario(gerarHtmlRelatorio(linhas), 'controle-avarias');
+      botao.textContent = 'Aguardando publicação…';
+      await esperarPublicacao(url);
+      if (janela && !janela.closed) janela.location.href = url;
+      else if (!window.open(url, '_blank')) ui.toast(`Relatório publicado: ${url}`, 'ok');
+    } catch (erro) {
+      janela?.close();
+      ui.toast(`Erro ao gerar relatório: ${erro.message}`, 'erro');
+    } finally { botao.disabled=false; botao.textContent=textoOriginal; }
   }
 
   async function atualizarRelatorioAvarias(registro) {
@@ -400,7 +789,7 @@ export async function render(raiz, ctx, cfg) {
       let linhas = cacheAvarias.get(registro.id);
       if (!linhas) {
         linhas = await listar('avarias', {
-          select: 'id,loja_id,sku,ean,descricao,valor_unitario,quantidade,valor_total,numero_avaria,data',
+          select: 'id,loja_id,sku,ean,descricao,categoria,valor_unitario,quantidade,valor_total,numero_avaria,data',
           eq: { fornecedor_id: registro.id },
           ordem: 'valor_total', asc: false,
         });
@@ -410,7 +799,7 @@ export async function render(raiz, ctx, cfg) {
       avariasAtuais = linhas;
       alvo.innerHTML = htmlRelatorioAvarias(registro, linhas);
       alvo.querySelector('#avarias-exportar')?.addEventListener('click', exportarAvarias);
-      alvo.querySelector('#avarias-imprimir')?.addEventListener('click', imprimirAvarias);
+      alvo.querySelector('#avarias-imprimir')?.addEventListener('click', (ev) => gerarRelatorioAvarias(ev.currentTarget));
     } catch (erro) {
       if (token !== relatorioToken) return;
       alvo.innerHTML = `<section class="cartao"><h2>Controle de Avarias</h2>
