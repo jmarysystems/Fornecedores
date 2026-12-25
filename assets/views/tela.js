@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261225a';
+import { render as base } from '../crud.js?v=20261225b';
 
 const CONFIG = {
   "titulo": "Fornecedores",
