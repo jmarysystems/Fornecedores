@@ -1,4 +1,4 @@
-import { render as base } from '../crud.js?v=20261223e';
+import { render as base } from '../crud.js?v=20261225a';
 
 const CONFIG = {
   "titulo": "Fornecedores",
@@ -11,7 +11,9 @@ const CONFIG = {
       "exemplo": "Ex.: 13406 ou 59.795.061", "tipo": "codigo",
       "campo": "codigo_fornecedor", "documento": "cnpj_cpf" },
     { "id": "descricao", "rotulo": "Descrição do fornecedor",
-      "campos": ["razao_social", "nome_fantasia"] }
+      "campos": ["razao_social", "nome_fantasia"] },
+    { "id": "vendedor", "rotulo": "Nome do vendedor",
+      "exemplo": "Ex.: Jobaldo", "tipo": "vendedor" }
   ],
   "cep": true,
   "contatos": true,
